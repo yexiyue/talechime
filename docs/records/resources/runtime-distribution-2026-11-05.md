@@ -4,6 +4,8 @@
 Kokoro 声学保持 Candle；g2pW ONNX 只用于读音。转换实现和 v2 源配方保留用于复现，
 没有在下载失败时静默回退到原始 checkpoint。
 
+本页保留当时的发布提交及原始配方。当前运行清单、目录和许可位置见[2026-12-19 仓库整理](hf-reorganization-2026-12-19.md)。
+
 ## 固定公开来源
 
 - 仓库：[yexiyue/talechime-resources](https://huggingface.co/yexiyue/talechime-resources)

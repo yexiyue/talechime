@@ -189,7 +189,7 @@ MOSS Realtime 使用独立请求的固定参考。预置音色和无参考自然
 
 ## 音色资产（VoiceStudio）
 
-音色库是模型无关的资产层：设计/导入音色存于 `~/.talechime/data/voices-v2/`（`ModelOptions.voices`
+音色库是模型无关的资产层：设计/导入音色存于 `~/.talechime/data/voices-v3/`（`ModelOptions.voices`
 可覆盖），一条音色 = 原始 WAV + 转写 + 描述 + 来源，可跨模型使用、单文件导出导入。
 `VoiceStudio` 与 `Engine` 相互独立——设计不需要先准备任何合成模型。
 
@@ -200,11 +200,11 @@ use talechime::{Engine, ModelOptions, SynthesisState, VoiceStudio, run_local};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_local(async {
         let root = std::path::PathBuf::from("./my-app-speech");
-        let studio = VoiceStudio::at(root.join("resources"), root.join("voices-v2"))?;
+        let studio = VoiceStudio::at(root.join("resources"), root.join(talechime::VOICE_LIBRARY_DIR))?;
         let asset = studio.design("低沉温和的中年男声").await?;
         let mut options = ModelOptions::new("qwen", root.join("resources"));
         options.model = Some("1.7b-base".into());
-        options.voices = Some(root.join("voices-v2"));
+        options.voices = Some(root.join(talechime::VOICE_LIBRARY_DIR));
         let mut engine = Engine::prepare(options, |_| {}).await?;
         let mut stream = engine.synthesize("你好。", asset.id(), None).await?;
         while let Some(block) = stream.recv().await { let _ = block?; }
@@ -280,10 +280,12 @@ Qwen 和 MOSS ONNX 若启用非 CPU 设备故障恢复，执行设备可能切�
 错误为 `VoiceLibraryError`，输入包错误保留索引和嵌套的类型化原因，调用方不解析错误文本。
 模型适配器只消费已验证资产，角色与工程绑定继续归宿主。
 
-库默认数据根为 `~/.talechime/data/voices-v2`，宿主可显式传入自己的独立目录。
-当前记录是 `talechime/voice/2`，包是 `talechime/voice-bundle/2`，不读旧格式、不迁移或删除历史目录。
+库默认数据根为 `~/.talechime/data/voices-v3`，宿主可显式传入自己的独立目录。
+当前记录是 `talechime/voice/3`，包是 `talechime/voice-bundle/3`，不读旧格式、不迁移或删除历史目录。
 包内 `manifest.json` 的 `assets` 数组和 `voices/<id>/reference.wav` 构成自包含资产；
 原始创建时间、来源及精确录音保留，本机导入时间和内部重试标识不随包输出。
+`VoiceLibrary::describe` 修改或清空展示说明前验证原始录音。`VoiceAsset::fingerprint()` 只标识精确转写和原始 WAV，`asset_digest()` 另行保护当前名称、说明、身份、来源等元数据。原库重导来源包或最新导出包会保留本机说明。新库导入同一条参考仍得到同一录音指纹，不保存旧说明。
+已确认声音的宿主可调用 `VoiceLibrary::load_reference(id, expected_fingerprint)`，获得核验过录音和转写的 `VoiceCandidate`。候选的模型缓存 ID 使用参考指纹。工程中继续保存原始本机 ID。录音变化或文件损坏时中止合成并让用户重新确认。
 同 ID 不同声音必须跳过或 `ImportAsNew`；同名允许共存；相同内容提示重复；本地信息不默认覆盖。
 导入逐项原子发布，报告区分成功、已存在、跳过、失败、取消与未执行，已完成项不回滚；
 作为新音色导入的同一输入重试返回既有本地 ID。导出整体原子发布，替换目标需要 `ReplaceConfirmed`。

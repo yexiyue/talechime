@@ -46,6 +46,7 @@ pub use talechime_core::design;
 pub use talechime_core::design::{
     DesignOutput, DesignRequest, EngineInfo, InputConstraints, VoiceDesigner,
 };
+pub use talechime_core::paths::VOICE_LIBRARY_DIR;
 pub type DesignerHandle = std::rc::Rc<dyn VoiceDesigner>;
 pub use engine::{Engine, EngineError, ModelOptions, PcmStream, run_local};
 pub use listening::{Listening, ListeningHandle, ListeningOptions, ListeningSession};

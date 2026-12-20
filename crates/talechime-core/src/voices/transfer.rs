@@ -430,11 +430,7 @@ impl VoiceLibrary {
             } else if control.is_cancelled() {
                 result.status = ImportStatus::Cancelled;
             } else {
-                let mut a = item.snapshot.asset;
-                a.id = item.target;
-                let digest = a.compute_digest();
-                let publication = digest.and_then(|digest| {
-                    a.asset_digest = digest;
+                let publication = item.snapshot.asset.with_id(item.target).and_then(|a| {
                     store::publish(
                         self,
                         a,

@@ -30,7 +30,7 @@ impl VoiceCandidate {
             source,
             created_at_unix: asset::now(),
             imported_at_unix: asset::now(),
-            fingerprint: asset::fingerprint(transcript, description, &wav),
+            fingerprint: asset::fingerprint(transcript, &wav),
             asset_digest: String::new(),
             wav_bytes: wav.len() as u64,
             duration_seconds: duration,
@@ -46,5 +46,24 @@ impl VoiceCandidate {
     /// Exact validated reference WAV.
     pub fn wav(&self) -> &[u8] {
         &self.wav
+    }
+}
+
+impl super::VoiceLibrary {
+    /// Freeze exactly the reference selected by the caller for synthesis.
+    /// Key the model cache by content so edits and id reuse cannot redirect a pending job.
+    pub fn load_reference(
+        &self,
+        id: &str,
+        expected_fingerprint: &str,
+    ) -> Result<VoiceCandidate, VoiceLibraryError> {
+        let (asset, wav) = self.load(id)?;
+        if asset.fingerprint() != expected_fingerprint {
+            return Err(VoiceLibraryError::ContentMismatch);
+        }
+        Ok(VoiceCandidate {
+            asset: asset.with_id(expected_fingerprint.parse()?)?,
+            wav,
+        })
     }
 }

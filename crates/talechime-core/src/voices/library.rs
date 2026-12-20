@@ -136,7 +136,8 @@ impl VoiceLibrary {
         Ok((snapshot.asset, std::fs::read(snapshot.wav.path())?))
     }
     pub fn get(&self, id: &str) -> Result<VoiceAsset, VoiceLibraryError> {
-        self.load(id).map(|(a, _)| a)
+        let _lock = store::lock(self)?;
+        Ok(store::snapshot(self, id)?.asset)
     }
     pub fn read_wav(&self, id: &str) -> Result<Vec<u8>, VoiceLibraryError> {
         self.load(id).map(|(_, wav)| wav)

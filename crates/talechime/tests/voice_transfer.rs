@@ -78,7 +78,7 @@ fn cli_accepts_multiple_ids_and_packages_without_synthesis_configuration() {
     let dest = root.path().join("cli-dest");
     std::fs::create_dir(&source).unwrap();
     std::fs::create_dir(&dest).unwrap();
-    let source_library = VoiceLibrary::open(source.join("voices-v2")).unwrap();
+    let source_library = VoiceLibrary::open(source.join("voices-v3")).unwrap();
     for a in lib.list().unwrap() {
         source_library
             .create(
@@ -125,7 +125,7 @@ fn cli_accepts_multiple_ids_and_packages_without_synthesis_configuration() {
         );
     }
     assert_eq!(
-        VoiceLibrary::open(dest.join("voices-v2"))
+        VoiceLibrary::open(dest.join("voices-v3"))
             .unwrap()
             .list()
             .unwrap()

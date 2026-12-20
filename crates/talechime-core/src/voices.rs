@@ -5,7 +5,7 @@ mod library;
 mod package;
 mod store;
 mod transfer;
-pub use asset::{VoiceAsset, VoiceId, VoiceSource, fingerprint, validate_id};
+pub use asset::{VoiceAsset, VoiceId, VoiceSource, validate_id};
 pub use candidate::VoiceCandidate;
 pub use library::{LibraryDiagnostic, LibraryInventory, VoiceLibrary, VoiceLibraryError};
 pub use transfer::{

@@ -227,11 +227,7 @@ pub(super) async fn install(
 ) -> anyhow::Result<()> {
     validate_id(voice.asset.id())?;
     anyhow::ensure!(
-        talechime_core::voices::fingerprint(
-            voice.asset.transcript(),
-            voice.asset.description(),
-            voice.wav
-        ) == voice.asset.fingerprint(),
+        voice.asset.matches_recording(voice.wav),
         "reference recording does not match library fingerprint"
     );
     let custom = format!("custom:{}", voice.asset.id());
@@ -455,6 +451,27 @@ mod tests {
             };
             install(&adapter, root.path(), &downloads(), voice).await?;
             install(&adapter, root.path(), &downloads(), voice).await?;
+            let library = VoiceLibrary::open(root.path().join("voices"))?;
+            library.create(
+                "hero",
+                "Hero",
+                voice.wav,
+                "Hello",
+                None,
+                VoiceSource::Imported,
+            )?;
+            library.describe("hero", Some("Edited display note"))?;
+            let edited = library.get("hero")?;
+            install(
+                &adapter,
+                root.path(),
+                &downloads(),
+                ReferenceVoice {
+                    asset: &edited,
+                    wav: voice.wav,
+                },
+            )
+            .await?;
             assert_eq!(adapter.installs.get(), 1);
             let new = asset(&[
                 82, 73, 70, 70, 44, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0,

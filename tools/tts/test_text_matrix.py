@@ -323,6 +323,26 @@ class MatrixTests(unittest.TestCase):
         record = json.loads((output / "results.jsonl").read_text())
         self.assertIn("unexpected audio evidence filename", record["reason"])
 
+    def test_catalog_revisions_match_the_runtime_manifests(self):
+        # These three backends also have historical conversion recipes.
+        runtime = {
+            "cosyvoice3": "cosyvoice3/resources.json",
+            "indextts25": "indextts/resources.json",
+            "kokoro-g2pw": "kokoro/distribution-context-inputs.json",
+        }
+        variants = matrix.read_json(matrix.HERE / "backend-variants.json")
+        self.assertTrue(runtime.keys() <= {v["id"] for v in variants})
+        for variant in variants:
+            with self.subTest(variant=variant["id"]):
+                manifest = matrix.ROOT / variant["manifest"]
+                if variant["id"] in runtime:
+                    expected = matrix.ROOT / "crates/talechime-backends/src" / runtime[variant["id"]]
+                    self.assertEqual(manifest, expected)
+                entries = matrix.read_json(manifest)
+                self.assertIsInstance(entries, list)
+                self.assertTrue(entries)
+                self.assertEqual(variant["resource_revisions"], sorted({e["revision"] for e in entries}))
+
     def test_committed_catalog_and_cases_have_unique_complete_plan(self):
         variants = matrix.read_json(matrix.HERE / "backend-variants.json")
         cases = matrix.read_json(matrix.HERE / "text-matrix.json")

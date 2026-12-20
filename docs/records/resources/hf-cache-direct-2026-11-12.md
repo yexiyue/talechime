@@ -1,5 +1,7 @@
 # 直接读取 Hub 缓存：阶段验证（2026-11-12）
 
+本文保留 11 月的验证范围。当前公开仓库路径、固定清单及补充实测见[12 月 19 日的资源记录](hf-reorganization-2026-12-19.md)。
+
 ## Qwen 1.7B CustomVoice
 
 - 平台：Apple M4 Pro、arm64、macOS 26.6.2；CPU，release 构建。源码为 `09fa62631582aee3386fb1168bdb1d76e198b971` 加本地未提交改动，不代表发行版本。

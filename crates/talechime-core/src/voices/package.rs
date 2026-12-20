@@ -10,7 +10,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
-const FORMAT: &str = "talechime/voice-bundle/2";
+const FORMAT: &str = "talechime/voice-bundle/3";
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {

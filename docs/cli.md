@@ -66,7 +66,7 @@ talechime voices remove reader-copy
 ## 路径与机器接入
 
 默认配置 ~/.talechime/config.json；应用数据 ~/.talechime/data/；
-音色 ~/.talechime/data/voices-v2/；引擎缓存 ~/.talechime/cache/；检查点 ~/.talechime/checkpoints/。
+音色 ~/.talechime/data/voices-v3/；引擎缓存 ~/.talechime/cache/；检查点 ~/.talechime/checkpoints/。
 固定 Hub 文件默认存放在 ~/.cache/huggingface/hub/。
 --config、--model-dir、--checkpoint-dir 是全局路径参数，可放在子命令前后：
 

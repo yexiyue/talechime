@@ -35,3 +35,8 @@
 
 - [x] 6.1 更新 architecture.md（音色分层图与旧目录保留语义）、library.md（VoiceStudio 两层 API 示例，示例可照抄运行）、README 音色章节与 CLI 帮助
 - [x] 6.2 全量门禁：cargo fmt、clippy、rustdoc、`cargo test -p talechime-core -p talechime-backends -p talechime-protocol -p talechime`（含 qwen/moss/voxcpm/omnivoice/cosyvoice3/indextts feature 组合）、`openspec validate voice-studio`
+
+## 7. 编辑后重新打开与导出
+
+- [x] 7.1 将库记录、包和目录切到单一 v3 格式，以转写和 WAV 确定参考指纹，核对修改、清空说明后的读取与损坏拒绝。
+- [x] 7.2 验证 v3 包只带当前说明，再导入已有库及新库，核对后端安装与跨工程已有引用。

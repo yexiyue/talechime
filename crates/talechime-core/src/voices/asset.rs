@@ -92,8 +92,18 @@ impl VoiceAsset {
     pub fn imported_at_unix(&self) -> u64 {
         self.imported_at_unix
     }
+    /// Identity of the exact reference audio and transcript, independent of presentation.
     pub fn fingerprint(&self) -> &str {
         &self.fingerprint
+    }
+    /// Check audio supplied separately from this verified metadata.
+    pub fn matches_recording(&self, wav: &[u8]) -> bool {
+        self.wav_bytes == wav.len() as u64 && fingerprint(&self.transcript, wav) == self.fingerprint
+    }
+    pub(super) fn with_id(mut self, id: VoiceId) -> Result<Self, VoiceLibraryError> {
+        self.id = id;
+        self.asset_digest = self.compute_digest()?;
+        Ok(self)
     }
     pub fn asset_digest(&self) -> &str {
         &self.asset_digest
@@ -130,7 +140,7 @@ impl VoiceAsset {
     }
     pub(super) fn compute_digest(&self) -> Result<String, VoiceLibraryError> {
         let bytes = serde_json::to_vec(&(
-            "talechime/asset/2",
+            "talechime/asset/3",
             self.id(),
             &self.name,
             &self.transcript,
@@ -165,19 +175,17 @@ pub(super) fn now() -> u64 {
         .unwrap_or_default()
 }
 
-/// Hash the exact reference and its synthesis-relevant metadata.
-pub fn fingerprint(transcript: &str, description: Option<&str>, wav: &[u8]) -> String {
-    let mut hash = reference_hasher(transcript, description);
+pub(super) fn fingerprint(transcript: &str, wav: &[u8]) -> String {
+    let mut hash = reference_hasher(transcript);
     hash.update(wav);
     format!("{:x}", hash.finalize())
 }
-pub(super) fn reference_hasher(transcript: &str, description: Option<&str>) -> Sha256 {
+
+pub(super) fn reference_hasher(transcript: &str) -> Sha256 {
     let mut hash = Sha256::new();
-    hash.update(b"talechime/reference/2");
-    for text in [transcript, description.unwrap_or_default()] {
-        hash.update((text.len() as u64).to_le_bytes());
-        hash.update(text.as_bytes());
-    }
+    hash.update(b"talechime/reference/3");
+    hash.update((transcript.len() as u64).to_le_bytes());
+    hash.update(transcript.as_bytes());
     hash
 }
 

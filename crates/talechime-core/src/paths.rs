@@ -1,6 +1,9 @@
 //! Application-owned locations; resolving paths never creates or migrates files.
 use std::path::{Path, PathBuf};
 
+/// The sole supported namespace for model-independent voices.
+pub const VOICE_LIBRARY_DIR: &str = "voices-v3";
+
 #[derive(Debug, Clone)]
 pub struct AppPaths {
     root: PathBuf,
@@ -44,7 +47,7 @@ impl AppPaths {
     }
     /// Resolve the current asset namespace under an explicitly selected app/config root.
     pub fn voice_library_at(root: impl AsRef<Path>) -> PathBuf {
-        root.as_ref().join("voices-v2")
+        root.as_ref().join(VOICE_LIBRARY_DIR)
     }
 }
 
@@ -81,7 +84,7 @@ mod tests {
         );
         assert_eq!(
             paths.voices(),
-            home.path().join(".talechime/data/voices-v2")
+            home.path().join(".talechime/data/voices-v3")
         );
         assert!(!paths.root().exists());
         assert_eq!(

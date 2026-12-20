@@ -22,7 +22,7 @@ Talechime 是用 Rust 编写的本地语音合成与长文播放引擎。它提�
 - 导入参考音频、管理音色，并通过 Rust API 或 JSON Lines v7 接入应用。
 - 按需启用 Qwen3-ASR 与 SenseVoiceSmall 回读报告或逐段校验；默认关闭。
 
-正文和参考音频由本地模型处理。模型权重按需准备，安装包不包含权重；当前源码使用固定 Hub 成品清单并直接读取共享缓存，用户不需要本地转换。此变更仍在实施，发行包能力以对应版本为准。
+正文和参考音频由本地模型处理。安装包不包含权重。当前源码按固定提交准备模型并直接读取共享 Hub 缓存，无需在本地转换。发行包能力以对应版本为准。
 
 ## 0.6.1 更新
 
@@ -100,9 +100,10 @@ MOSS 两档均使用 Candle；各模型通过自己的 feature 启用 GPU。详�
 
 ### 音色和生成参数
 
-音色资产存放在独立的音色库（`~/.talechime/data/voices-v2/`），与任何后端/模型解耦：
+音色资产存放在独立的音色库（`~/.talechime/data/voices-v3/`），与任何后端/模型解耦：
 同一条音色可交给支持参考克隆的模型使用，具体录音仍须通过对应模型的限制校验；首次引用时物化进所选模型。
-音色包支持多个音色，先检查再按选择导入；不覆盖已有声音。当前仅支持 v2 记录与包，旧数据保持原样，不提供兼容或转换。
+音色包支持多个音色，先检查再按选择导入。当前只读写 v3 记录与包。旧目录原样保留，旧包需从原始素材重制。
+音色指纹由精确转写和原始 WAV 决定。改名和修改说明只更新资产摘要。重新打开、导出和再次导入后，录音身份保持不变。跨机器请使用[音色包](docs/library.md#模型无关音色库与批量搬运)。
 
 ```sh
 talechime models                             # 模型、设备、内建音色和参数
@@ -213,7 +214,7 @@ Talechime 不获取章节、不分析角色，也不决定下一章。TRNovel �
 | --- | --- |
 | 配置 | `~/.talechime/config.json` |
 | 播放检查点 | `~/.talechime/checkpoints/` |
-| 音色库（设计/导入音色的唯一事实源） | `~/.talechime/data/voices-v2/` |
+| 音色库（设计/导入音色的唯一事实源） | `~/.talechime/data/voices-v3/` |
 | 引擎持久数据及参考音色 | `~/.talechime/data/` |
 | 引擎校准缓存 | `~/.talechime/cache/` |
 | 固定 Hub 模型文件 | `~/.cache/huggingface/hub/` |
@@ -224,6 +225,6 @@ Talechime 不获取章节、不分析角色，也不决定下一章。TRNovel �
 
 嵌入式模型下载现支持受控 HTTP 分片与断点：`Registry::with_download_options` 或 `Downloads::with_options` 接受独立的 `DownloadOptions`，默认每文件两路、进程全局最多四路。宿主 drop future 停止传输，检查 `checkpoint_failed()` 后确认暂停保存；应用任务状态与重启恢复由宿主负责。范围、实测与发布限制见[分片下载验收](docs/records/downloads/parallel-download-acceptance-2026-11-05.md)。
 
-工作区正将模型资源改为固定 Hub 成品的直接缓存加载，进度与实测见[资源记录](docs/records/resources/hf-cache-direct-2026-11-12.md)及活动变更 `use-hf-cache-directly`。这些变更尚未作为新的 SDK/应用版本发布；其他平台与人工听感不随资源就绪自动验收。
+[公开模型仓库](https://huggingface.co/yexiyue/talechime-resources/tree/main)按后端分目录，WeText 由 CosyVoice3 和 IndexTTS 共享。首次切换固定版本可能需要联网准备。见[目录整理与 CPU 复验](docs/records/resources/hf-reorganization-2026-12-19.md)、[早期缓存验证](docs/records/resources/hf-cache-direct-2026-11-12.md)和 `use-hf-cache-directly`。配套源码尚未随 SDK 或应用发布。
 
 2026-11-13：Kokoro 支持数字后的全角百分号（如 50％），与半角百分数采用相同中文读法；孤立未知符号继续拒绝。文本推理身份已更新，旧宿主计划需显式重新生成，详见[规则与验证](docs/knowledge/decisions/kokoro-numeric-percent.md)。

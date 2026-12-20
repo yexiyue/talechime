@@ -2,6 +2,8 @@
 
 开发验收工具，不是通用文本预处理器。宿主传原文，每个模型拥有自己的 TN/G2P。真实运行输出放在 `.local/`，不得提交音频、权重、私有正文或参考。
 
+[评测登记](backend-variants.json)的 `manifest` 指向对应的当前资源清单，`resource_revisions` 按清单中的修订去重排序。更新清单后运行 `python3 -B -m unittest discover -s tools/tts`，检查是否仍引用旧的转换配方。见[模型仓库整理记录](../../docs/records/resources/hf-reorganization-2026-12-19.md)。
+
 `backend-variants.json` 登记 14 个当前推理/辅助设计变体及源码、资源清单、设备边界和剩余缺口。`text-matrix.json` 为 19 条公开输入，包括原有 13 类、全角数字、无假名日文日期、连续空白、长词、长段和日语读音标注。每个变体均有独立计划行；参考语言、设计、方言、速度、时长和情绪模式的附加矩阵另列。2026-11-12 用户明确将 19 条原始 BF16 CUDA 实机行另行安排，本机结论不代表 CUDA 通过，见验收记录及 `finish-official-backend-parity/deferred-cuda.md`。
 
 ```sh

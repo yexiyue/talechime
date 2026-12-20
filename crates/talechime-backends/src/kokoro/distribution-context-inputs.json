@@ -4,8 +4,8 @@
     "size": 327178648,
     "sha256": "41ed7fe28189035125f50721b7d456391bd59f5c31b125da8b1ec111d6317c93",
     "repo": "yexiyue/talechime-resources",
-    "revision": "1ae47e4998c45f60c8c62bb4090136b6554e17d0",
-    "filename": "native/kokoro-zh-v3/model.safetensors"
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
+    "filename": "kokoro/runtime-v3/model.safetensors"
   },
   {
     "path": "voices/zf_001.safetensors",
@@ -810,7 +810,7 @@
   {
     "path": "frontend/frontend.json",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/frontend.json",
     "size": 12431804,
     "sha256": "11f90aa3b1ac73452750d6d30b46178e69f66160a637b4b3d9754075a41837b6"
@@ -818,7 +818,7 @@
   {
     "path": "frontend/jieba.dict",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/jieba.dict",
     "size": 5071852,
     "sha256": "7197c3211ddd98962b036cdf40324d1ea2bfaa12bd028e68faa70111a88e12a8"
@@ -826,7 +826,7 @@
   {
     "path": "frontend/licenses/misaki-APACHE.txt",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/licenses/misaki-APACHE.txt",
     "size": 11357,
     "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
@@ -834,7 +834,7 @@
   {
     "path": "frontend/licenses/jieba-LICENSE",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/licenses/jieba-LICENSE",
     "size": 1075,
     "sha256": "18ba0984839f85853b29fadaf992f7dba8fd0ca0fbeae34de2b8735222dc7a37"
@@ -842,7 +842,7 @@
   {
     "path": "frontend/licenses/pypinyin-LICENSE.txt",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/licenses/pypinyin-LICENSE.txt",
     "size": 1105,
     "sha256": "1e6c90014b4912815c296ee64bb6f6280af47e6d4c5d80e86232dfc5defe764c"
@@ -850,7 +850,7 @@
   {
     "path": "frontend/licenses/pypinyin-dict-LICENSE",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/licenses/pypinyin-dict-LICENSE",
     "size": 1076,
     "sha256": "239199faa0e3098c6b7fc7c5d4c50d623c44b7c4c0d8990c1a030266aa558f2c"
@@ -858,7 +858,7 @@
   {
     "path": "frontend/licenses/cn2an-LICENSE",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/licenses/cn2an-LICENSE",
     "size": 1062,
     "sha256": "b18d8d4ad8bc57e00ae80d08d9da80a32176f031062f87c739ea7557c1b5d759"
@@ -866,7 +866,7 @@
   {
     "path": "frontend/NOTICE.md",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/NOTICE.md",
     "size": 1279,
     "sha256": "1da92216140d3f67ca63dced91618614c6ce6120c02c9854e3df7ac94312e716"
@@ -874,7 +874,7 @@
   {
     "path": "frontend/manifest.json",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/manifest.json",
     "size": 1959,
     "sha256": "a6ad6f559c9bff7971eab1daebe9566ee39748934c41ab2990badb8e4dfb97a3"
@@ -884,13 +884,13 @@
     "size": 3228,
     "sha256": "bc333efa5ce4ceff433c8c8e5d027a1eca0166001e4e4a62bea2d26ff7a46890",
     "repo": "yexiyue/talechime-resources",
-    "revision": "1ae47e4998c45f60c8c62bb4090136b6554e17d0",
-    "filename": "native/kokoro-zh-v3/config.json"
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
+    "filename": "kokoro/runtime-v3/config.json"
   },
   {
     "path": "KOKORO-LICENSE",
     "repo": "yexiyue/talechime-resources",
-    "revision": "8eb001f5498e099e6ac929454e7fb28e457bf035",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/misaki-zh-v1/licenses/misaki-APACHE.txt",
     "size": 11357,
     "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
@@ -900,13 +900,13 @@
     "size": 1034,
     "sha256": "a9b44dc53d3f6b2f7d16732ec3f6966e71d53904a28ddd4e5631f0f8b6f42f11",
     "repo": "yexiyue/talechime-resources",
-    "revision": "1ae47e4998c45f60c8c62bb4090136b6554e17d0",
-    "filename": "native/kokoro-zh-v3/official-export.json"
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
+    "filename": "kokoro/runtime-v3/official-export.json"
   },
   {
     "path": "context/context.json",
     "repo": "yexiyue/talechime-resources",
-    "revision": "ead7e24684eaea42af3dc0fec0bc5c7d9c51bfdf",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/g2pw-context-v1/context.json",
     "size": 144975,
     "sha256": "5bedd0e4460625bc57a92d3edd9ff573f68167d8f62fa259ac90a123fc27b381"
@@ -914,7 +914,7 @@
   {
     "path": "context/G2PW-LICENSE",
     "repo": "yexiyue/talechime-resources",
-    "revision": "ead7e24684eaea42af3dc0fec0bc5c7d9c51bfdf",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/g2pw-context-v1/G2PW-LICENSE",
     "size": 11356,
     "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1"
@@ -922,7 +922,7 @@
   {
     "path": "context/BERT-SOURCE.txt",
     "repo": "yexiyue/talechime-resources",
-    "revision": "ead7e24684eaea42af3dc0fec0bc5c7d9c51bfdf",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/g2pw-context-v1/BERT-SOURCE.txt",
     "size": 217,
     "sha256": "49588f4294050f3b02fd5a4e83984a014101198cd6d0d05940fcea250734b6f1"
@@ -930,7 +930,7 @@
   {
     "path": "context/NOTICE.md",
     "repo": "yexiyue/talechime-resources",
-    "revision": "ead7e24684eaea42af3dc0fec0bc5c7d9c51bfdf",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/g2pw-context-v1/NOTICE.md",
     "size": 855,
     "sha256": "6f54b964a7d3753189a03a386b0295dd19a59ace01e226f5904289315b36d516"
@@ -938,7 +938,7 @@
   {
     "path": "context/manifest.json",
     "repo": "yexiyue/talechime-resources",
-    "revision": "ead7e24684eaea42af3dc0fec0bc5c7d9c51bfdf",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
     "filename": "kokoro/g2pw-context-v1/manifest.json",
     "size": 1423,
     "sha256": "01c2f8d5a3fa892e56c4f245a33a760b8a58982ea39bbe720a2c558967860d80"
@@ -948,8 +948,8 @@
     "size": 635212732,
     "sha256": "bb40c8c7b5baa755b2acd317c6bc5a65e4af7b80c40a569247fbd76989299999",
     "repo": "yexiyue/talechime-resources",
-    "revision": "1ae47e4998c45f60c8c62bb4090136b6554e17d0",
-    "filename": "native/kokoro-g2pw-v3/context/g2pw.onnx"
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
+    "filename": "kokoro/runtime-v3/context/g2pw.onnx"
   },
   {
     "path": "context/vocab.txt",
@@ -964,7 +964,7 @@
     "size": 33450,
     "sha256": "a1679e2fd4e6aa49dd9f737e41768780c5915bb5d79d3fcfbc4546b4e4987738",
     "repo": "yexiyue/talechime-resources",
-    "revision": "1ae47e4998c45f60c8c62bb4090136b6554e17d0",
-    "filename": "native/kokoro-g2pw-v3/manifest.json"
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
+    "filename": "kokoro/runtime-v3/manifest.json"
   }
 ]

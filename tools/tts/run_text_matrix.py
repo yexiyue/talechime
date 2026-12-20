@@ -302,7 +302,7 @@ def resource_identity(config):
     for root in config.get("resource_directories", [str(directory)]):
         paths.update(Path(root).resolve().rglob("*"))
     for path in sorted(paths):
-        if path.is_file() and not any(part in {"voices", ".cache", "voices-v2", ".native-preparation"} for part in path.relative_to(directory).parts):
+        if path.is_file() and not any(part in {"voices", ".cache", "voices-v2", "voices-v3", ".native-preparation"} for part in path.relative_to(directory).parts):
             files.append({"path": path.relative_to(directory).as_posix(), "bytes": path.stat().st_size,
                           "sha256": digest(path)})
     return {"directory": str(directory), "files": files}

@@ -130,15 +130,175 @@ fn metadata_changes_do_not_change_reference_fingerprint() {
     assert_eq!(described.fingerprint(), old.fingerprint());
     assert_ne!(described.asset_digest(), renamed.asset_digest());
     assert_eq!(described.description(), Some("低沉男声，语速偏慢"));
+    let lib = VoiceLibrary::open(root.path()).unwrap();
+    let (reloaded, audio) = lib.load("one").unwrap();
+    assert_eq!(audio, wav(100));
+    assert_eq!(reloaded.description(), described.description());
+    assert_eq!(reloaded.fingerprint(), old.fingerprint());
     let cleared = lib.describe("one", None).unwrap();
     assert_eq!(cleared.description(), None);
+    assert_eq!(lib.get("one").unwrap().fingerprint(), old.fingerprint());
+    lib.describe("one", old.description()).unwrap();
+    assert_eq!(
+        lib.get("one").unwrap().asset_digest(),
+        renamed.asset_digest()
+    );
+}
+
+#[test]
+fn edited_voice_packages_only_carry_the_visible_description() {
+    let root = tempfile::tempdir().unwrap();
+    let source = VoiceLibrary::open(root.path().join("source")).unwrap();
+    let old = voice(&source, "one", 100);
+    let control = TransferControl::default();
+    let before = export(&source, &["one"], root.path().join("before.voice"));
+    let local = VoiceLibrary::open(root.path().join("local")).unwrap();
+    let first = plan(&local, std::slice::from_ref(&before), ImportAction::Import);
+    assert_eq!(
+        local.import_selected(first, &control).items[0].status,
+        ImportStatus::Imported
+    );
+    local.describe("one", Some("私有草稿")).unwrap();
+    let edit = local.describe("one", Some("当前说明")).unwrap();
+    assert_eq!(edit.fingerprint(), old.fingerprint());
+    let package = export(&local, &["one"], root.path().join("edited.voice"));
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&package).unwrap()).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(manifest["format"], "talechime/voice-bundle/3");
+    let record = std::fs::read_to_string(local.root().join("one/voice.json")).unwrap();
+    assert!(!record.contains("温和") && !record.contains("私有草稿"));
+    let text = manifest.to_string();
+    assert!(text.contains("当前说明"));
+    assert!(!text.contains("温和") && !text.contains("私有草稿"));
+    let fresh = VoiceLibrary::open(root.path().join("fresh")).unwrap();
+    let install = plan(&fresh, std::slice::from_ref(&package), ImportAction::Import);
+    assert_eq!(
+        fresh.import_selected(install, &control).items[0].status,
+        ImportStatus::Imported
+    );
+    let (imported, bytes) = fresh.load("one").unwrap();
+    assert_eq!(bytes, wav(100));
+    assert_eq!(imported.description(), Some("当前说明"));
+    assert_eq!(imported.asset_digest(), edit.asset_digest());
+    assert_eq!(imported.fingerprint(), old.fingerprint());
+    assert!(imported.matches_recording(&bytes));
+    for path in [before, package] {
+        let replay = plan(&local, &[path], ImportAction::Import);
+        assert_eq!(
+            local.import_selected(replay, &control).items[0].status,
+            ImportStatus::AlreadyPresent
+        );
+        assert_eq!(local.get("one").unwrap().description(), Some("当前说明"));
+    }
+}
+
+#[test]
+fn editing_a_description_does_not_adopt_changed_audio() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = VoiceLibrary::open(root.path()).unwrap();
+    voice(&lib, "one", 100);
+    let path = root.path().join("one/voice.json");
+    let original = std::fs::read(&path).unwrap();
+    std::fs::write(root.path().join("one/reference.wav"), wav(200)).unwrap();
+    assert!(lib.describe("one", Some("新说明")).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn reference_identity_depends_only_on_transcript_and_recording() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = VoiceLibrary::open(root.path()).unwrap();
+    let one = voice(&lib, "one", 100);
+    let same = lib
+        .create(
+            "two",
+            "第二个名字",
+            &wav(100),
+            "你好",
+            None,
+            VoiceSource::Imported,
+        )
+        .unwrap();
+    let other = lib
+        .create(
+            "three",
+            "其他",
+            &wav(100),
+            "你早",
+            None,
+            VoiceSource::Imported,
+        )
+        .unwrap();
+    assert_eq!(one.fingerprint(), same.fingerprint());
+    assert_ne!(one.asset_digest(), same.asset_digest());
+    assert_ne!(one.fingerprint(), other.fingerprint());
+    assert!(!one.matches_recording(&wav(200)));
+    let pinned = lib.load_reference("two", one.fingerprint()).unwrap();
+    assert_eq!(pinned.asset().id(), one.fingerprint());
+    assert_eq!(pinned.wav(), wav(100));
+    assert!(matches!(
+        lib.load_reference("three", one.fingerprint()),
+        Err(VoiceLibraryError::ContentMismatch)
+    ));
+}
+
+#[test]
+fn creating_or_editing_oversized_metadata_is_atomic() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = VoiceLibrary::open(root.path()).unwrap();
+    let large = "\u{0001}".repeat(16_000);
+    assert!(matches!(
+        lib.create(
+            "large",
+            "名字",
+            &wav(100),
+            &large,
+            Some(&large),
+            VoiceSource::Imported
+        ),
+        Err(VoiceLibraryError::LimitExceeded(_))
+    ));
+    assert!(!lib.exists("large"));
+    let old = lib
+        .create(
+            "one",
+            "声音",
+            &wav(100),
+            &large,
+            None,
+            VoiceSource::Imported,
+        )
+        .unwrap();
+    assert!(matches!(
+        lib.describe("one", Some(&large)),
+        Err(VoiceLibraryError::LimitExceeded(_))
+    ));
+    assert_eq!(lib.get("one").unwrap().asset_digest(), old.asset_digest());
+}
+
+#[test]
+fn editing_keeps_metadata_protected_by_the_asset_digest() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = VoiceLibrary::open(root.path()).unwrap();
+    voice(&lib, "one", 100);
+    lib.describe("one", Some("新说明")).unwrap();
+    let path = root.path().join("one/voice.json");
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    record["asset"]["description"] = "其他说明".into();
+    std::fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    assert!(matches!(
+        lib.load("one"),
+        Err(VoiceLibraryError::ContentMismatch)
+    ));
 }
 #[test]
 fn old_records_are_refused_and_left_untouched() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("old");
     std::fs::create_dir(&directory).unwrap();
-    let data = b"{\"format\":\"talechime/voice/1\"}";
+    let data = b"{\"format\":\"talechime/voice/2\"}";
     std::fs::write(directory.join("voice.json"), data).unwrap();
     let lib = VoiceLibrary::open(root.path()).unwrap();
     assert!(matches!(
@@ -422,7 +582,7 @@ fn archive_rejects_legacy_unknown_fields_extra_entries_and_truncated_audio() {
             .unwrap();
         let mut manifest: serde_json::Value = serde_json::from_str(&data).unwrap();
         match corruption {
-            "legacy" => manifest["format"] = "talechime/voice-bundle/1".into(),
+            "legacy" => manifest["format"] = "talechime/voice-bundle/2".into(),
             "unknown" => manifest["surprise"] = true.into(),
             "hash" => manifest["assets"][0]["fingerprint"] = "bad".into(),
             _ => {}

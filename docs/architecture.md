@@ -152,12 +152,14 @@ VoxCPM2（上游 `(description)text` 前缀）、OmniVoice
 [风格记录](records/tts-core/style-exposure-2026-10-10.md)。
 ### 音色资产层
 
-音色库（`~/.talechime/data/voices-v2/`，`VoiceLibrary`）是设计/导入音色的唯一事实源：每条音色
+音色库（`~/.talechime/data/voices-v3/`，`VoiceLibrary`）是设计/导入音色的唯一事实源：每条音色
 = 原始参考 WAV + 准确转写 + 描述与来源标注，与模型资源目录彻底分离，可单文件导出搬运。
 各模型的 per-model `VoiceStore` 降级为可再生物化缓存：按库音色的内容指纹
-（转写+描述+WAV 的 sha256）和缓存内容摘要写入相邻 `.library` 标记，缺失或损坏即重物化；
+（精确转写和 WAV 的 SHA-256，含版本及转写字节长度）和缓存内容摘要写入相邻 `.library` 标记，缺失或损坏即重物化；
 只替换归属明确的缓存，同名且未标记的用户音色报冲突并原样保留。
 旧 `<resources>/voices/` 目录不扫描、不迁移、不删除。
+
+修改展示说明前，库先验证原录音。`VoiceAsset` 统一检查录音与资产摘要，后端通过 `matches_recording` 核对同一份录音。`load_reference` 接受已确认的指纹，直接返回通过核验的候选，避免宿主再次读取可变化的路径。修改名称、说明或导入为新 ID 时只更新资产摘要。当前库记录和包使用 v3，均不保留历史说明。详见[编辑后重新打开音色](knowledge/lessons/voice-description-integrity.md)。
 
 设计引擎实现 core 的 `VoiceDesigner` 契约（描述→参考录音，future drop 即取消，
 输入约束在加载权重前校验），以静态登记表接入，与 Backend/Registry 同构：Qwen 与 MOSS

@@ -12,13 +12,15 @@
 | [原生文本资源经验](lessons/native-text-resources-2026-11-11.md) | FST 严格代价比较、跨卷输入物化；官方文本 fixtures 与离线准备验证边界 |
 | [固定后端能力验收](../records/tts-core/official-backend-parity-2026-11-11.md) | 本轮本机 285 项官方输入/真实矩阵已交付，CUDA 延期；合成条件、产品策略及历史数值/听验失败单列 |
 | [hf-hub fork 与下载能力](hf-hub-fork.md) | 固定 Git 来源、HTTP/Xet 传输、断点语义和 SDK 发布限制；上游状态需在再次使用时核验 |
-| [Hub 资源完整性摘要](lessons/hub-resource-integrity-2026-11-12.md) | 固定 revision 的 LFS 和 Git 文件摘要来源；直接缓存加载尚在实施 |
-| [直接读取 Hub 缓存的阶段验证](../records/resources/hf-cache-direct-2026-11-12.md) | Qwen、MOSS Nano、Kokoro 的 macOS CPU 离线合成；CosyVoice3、IndexTTS 的分离文件加载及待发布资源边界 |
+| [Hub 资源完整性摘要](lessons/hub-resource-integrity-2026-11-12.md) | 固定 revision 的 LFS 和 Git 文件摘要来源，保留 11 月引入校验时的范围 |
+| [直接读取 Hub 缓存的阶段验证](../records/resources/hf-cache-direct-2026-11-12.md) | 11 月 Qwen、MOSS Nano、Kokoro 的 macOS CPU 离线合成与分离加载验证 |
+| [公开模型仓库整理](../records/resources/hf-reorganization-2026-12-19.md) | 12 月 19 日按后端和共享组件调整目录，核验 62 个文件及三个清单。Kokoro、CosyVoice3 在 macOS CPU 合成，IndexTTS 仅验资源 |
 | [TTS 性能优化方法](tts-performance.md) | 跨后端测量、准确性门禁、模块边界与候选取舍；不能把一个模型或设备的收益推广到其他路径 |
 | [OmniVoice 推理与验证](../omnivoice.md) | 自动语言、设计标签、参考音色及本轮结构/真实生成与待听验边界 |
 | [OmniVoice 性能现状](omnivoice-performance.md) | 当前执行路径、官方对照口径、受限优化和撤回项，实测结论仍按设备和版本区分 |
 | [会话与宿主集成背景](booksource.md) | 历史所有权和计划入口演进，含 TRNovel 与旧协议背景；不能用于恢复已删除的书源模块或 wire 命令 |
 | [Windows 音色临时文件与独立租约](lessons/windows-voice-scratch-leases.md) | Windows 已验证：内容重开、目录发布与回收的 lease 边界；其他平台本轮未验证 |
+| [编辑后重新打开音色](lessons/voice-description-integrity.md) | 2026-12-19，v3 参考指纹与资产摘要分工，编辑后读取、缓存物化和重导回归 |
 | [Fish Audio Windows 代理](lessons/fish-audio-windows-proxy.md) | 2026-11-11 单机云合成代理排查，真实试听与克隆仍未验收 |
 | [HeyGen provider 实施验收](../records/tts-core/heygen-cloud-provider-2026-11-11.md) | 2026-11-11 Windows mock 与真实 MP3 合成/解码通过，PCM、人工听感和其他平台未验收 |
 

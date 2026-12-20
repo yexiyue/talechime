@@ -11,7 +11,9 @@ use std::{
     path::Path,
 };
 
-pub(super) const FORMAT: &str = "talechime/voice/2";
+pub(super) const FORMAT: &str = "talechime/voice/3";
+const SCRATCH_PREFIX: &str = ".talechime-voice-v3-batch-";
+const MAX_RECORD_BYTES: u64 = 128 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AssetData {
@@ -82,9 +84,7 @@ pub(super) struct Scratch {
 }
 impl Scratch {
     pub fn new() -> Result<std::sync::Arc<Self>, Error> {
-        let directory = tempfile::Builder::new()
-            .prefix(".talechime-voice-v2-batch-")
-            .tempdir()?;
+        let directory = tempfile::Builder::new().prefix(SCRATCH_PREFIX).tempdir()?;
         let lease = File::options()
             .read(true)
             .write(true)
@@ -142,7 +142,7 @@ fn read_record(library: &VoiceLibrary, id: &str) -> Result<(VoiceAsset, Option<S
             "metadata must be a regular file".into(),
         ));
     }
-    let bytes = bounded_bytes(File::open(path)?, 128 * 1024)?;
+    let bytes = bounded_bytes(File::open(path)?, MAX_RECORD_BYTES)?;
     let header: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| Error::InvalidPackage(e.to_string()))?;
     if header.get("format").and_then(|v| v.as_str()) != Some(FORMAT) {
@@ -183,8 +183,17 @@ pub(super) fn snapshot_in(
     id: &str,
     scratch: &std::sync::Arc<Scratch>,
 ) -> Result<Snapshot, Error> {
-    let (a, _) = read_record(library, id)?;
-    let path = library.root.join(id).join("reference.wav");
+    let (asset, _) = read_record(library, id)?;
+    let wav = freeze_recording(library, &asset, scratch)?;
+    Ok(Snapshot { asset, wav })
+}
+
+fn freeze_recording(
+    library: &VoiceLibrary,
+    asset: &VoiceAsset,
+    scratch: &std::sync::Arc<Scratch>,
+) -> Result<FrozenWav, Error> {
+    let path = library.root.join(asset.id()).join("reference.wav");
     if !std::fs::symlink_metadata(&path)?.is_file() {
         return Err(Error::InvalidPackage(
             "reference must be a regular file".into(),
@@ -192,11 +201,8 @@ pub(super) fn snapshot_in(
     }
     let mut source = File::open(path)?;
     let mut wav = scratch.file()?;
-    copy_checked(&mut source, &mut wav, &a, &TransferControl::default())?;
-    Ok(Snapshot {
-        asset: a,
-        wav: scratch.freeze(wav),
-    })
+    copy_checked(&mut source, &mut wav, asset, &TransferControl::default())?;
+    Ok(scratch.freeze(wav))
 }
 pub(super) fn copy_checked(
     reader: &mut impl Read,
@@ -204,7 +210,7 @@ pub(super) fn copy_checked(
     a: &VoiceAsset,
     control: &TransferControl,
 ) -> Result<(), Error> {
-    let mut hash = asset::reference_hasher(a.transcript(), a.description());
+    let mut hash = asset::reference_hasher(a.transcript());
     let mut count = 0u64;
     let mut buffer = [0u8; 65536];
     loop {
@@ -270,19 +276,17 @@ pub(super) fn find_origin(
     Ok(None)
 }
 fn save(directory: &Path, a: &VoiceAsset, origin: Option<String>) -> Result<(), Error> {
-    let mut file = File::create(directory.join("voice.json"))?;
-    serde_json::to_writer_pretty(
-        &mut file,
-        &Record {
-            format: FORMAT.into(),
-            asset: AssetData::from(a),
-            imported_at_unix: a.imported_at_unix,
-            origin,
-        },
-    )
-    .map_err(|e| Error::InvalidPackage(e.to_string()))?;
-    file.flush()?;
-    file.sync_all()?;
+    let record = Record {
+        format: FORMAT.into(),
+        asset: AssetData::from(a),
+        imported_at_unix: a.imported_at_unix,
+        origin,
+    };
+    let bytes = crate::storage::json_bytes(&record)?;
+    if bytes.len() as u64 > MAX_RECORD_BYTES {
+        return Err(Error::LimitExceeded("metadata".into()));
+    }
+    crate::storage::save_bytes(&directory.join("voice.json"), &bytes)?;
     Ok(())
 }
 /// Returns the existing asset for an idempotent replay, otherwise publishes the new asset.
@@ -368,16 +372,12 @@ fn update_metadata(
 ) -> Result<VoiceAsset, Error> {
     let _lock = lock(library)?;
     let (mut a, origin) = read_record(library, id)?;
+    // Never rewrite metadata for a damaged recording.
+    freeze_recording(library, &a, &Scratch::new()?)?;
     update(&mut a);
     a.asset_digest = a.compute_digest()?;
     a.validate()?;
-    let record = Record {
-        format: FORMAT.into(),
-        asset: AssetData::from(&a),
-        imported_at_unix: a.imported_at_unix,
-        origin,
-    };
-    crate::storage::save(&library.root.join(id).join("voice.json"), &record)?;
+    save(&library.root.join(id), &a, origin)?;
     Ok(a)
 }
 pub(super) fn remove(library: &VoiceLibrary, id: &str) -> Result<(), Error> {
@@ -466,7 +466,8 @@ pub(super) fn recover_scratch() {
         if !entry
             .file_name()
             .to_string_lossy()
-            .starts_with(".talechime-voice-v2-")
+            .starts_with(SCRATCH_PREFIX)
+            || !entry.file_type().is_ok_and(|t| t.is_dir())
         {
             continue;
         }
@@ -481,32 +482,14 @@ pub(super) fn recover_scratch() {
         {
             continue;
         }
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(".talechime-voice-v2-batch-")
-            && entry.file_type().is_ok_and(|t| t.is_dir())
+        let lease_path = entry.path().join(".lease");
+        if std::fs::symlink_metadata(&lease_path).is_ok_and(|m| m.is_file())
+            && let Ok(lease) = File::options().read(true).write(true).open(lease_path)
+            && lease.try_lock().is_ok()
         {
-            let lease_path = entry.path().join(".lease");
-            if std::fs::symlink_metadata(&lease_path).is_ok_and(|m| m.is_file())
-                && let Ok(lease) = File::options().read(true).write(true).open(lease_path)
-                && lease.try_lock().is_ok()
-            {
-                // Unique scratch directories are never reacquired by a new owner.
-                // Release our own Windows lock before removing the abandoned directory.
-                drop(lease);
-                let _ = std::fs::remove_dir_all(entry.path());
-            }
-            continue;
-        }
-        if !entry.file_type().is_ok_and(|t| t.is_file()) {
-            continue;
-        }
-        if let Ok(file) = File::options().read(true).write(true).open(entry.path())
-            && file.try_lock().is_ok()
-        {
-            drop(file);
-            let _ = std::fs::remove_file(entry.path());
+            // Scratch directories are unique. Windows requires releasing the handle first.
+            drop(lease);
+            let _ = std::fs::remove_dir_all(entry.path());
         }
     }
 }
