@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use talechime_core::backend::{Backend, BackendError, Segmentation, Streaming};
-use talechime_protocol::{Capabilities, Device};
+use talechime_protocol::{Capabilities, Device, StyleOption, StyleSpec};
 use tokio::sync::{mpsc, oneshot};
 pub const MODEL: &str = "2b-q8_0";
 /// Invalidate native-engine performance calibration without changing model resources.
@@ -43,6 +43,7 @@ pub fn capabilities_for(directory: &Path, model: models::Model) -> anyhow::Resul
         native_streaming: true,
         cloning: true,
         style: true,
+        style_spec: Some(style_spec()),
         compiled_devices: Vec::new(),
         pronunciation: false,
 
@@ -53,6 +54,24 @@ pub fn capabilities_for(directory: &Path, model: models::Model) -> anyhow::Resul
         caps.voices.push(voice.id);
     }
     Ok(caps)
+}
+
+fn style_spec() -> StyleSpec {
+    StyleSpec::FreeText {
+        max_chars: 200,
+        forbidden_substrings: vec!["(".into(), ")".into()],
+        recommended_max_chars: Some(24),
+        placeholder_zh: "简短描述语气或语速，例如：语气轻快愉悦（不含英文括号）".into(),
+        placeholder_en: "Short tone or pacing phrase, e.g. cheerful tone (no parentheses)".into(),
+        presets: vec![
+            StyleOption::new("语气温柔平静", "温柔平静", "Warm & calm"),
+            StyleOption::new("语气轻快愉悦", "轻快愉悦", "Cheerful"),
+            StyleOption::new("语气略带伤感", "略带伤感", "Slightly sad"),
+            StyleOption::new("语气中透着克制的怒意", "克制怒意", "Restrained anger"),
+            StyleOption::new("语气略显紧张", "略显紧张", "Tense"),
+            StyleOption::new("语速稍慢，语气沉稳", "慢速沉稳", "Slow & steady"),
+        ],
+    }
 }
 pub fn compiled_devices() -> Vec<Device> {
     vec![

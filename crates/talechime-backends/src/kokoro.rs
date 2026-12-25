@@ -38,6 +38,7 @@ fn capabilities_with_voices(model: &str, voices: Vec<String>) -> Capabilities {
         native_streaming: false,
         cloning: false,
         style: false,
+        style_spec: None,
         pronunciation: false,
         compiled_devices: Vec::new(),
         parameters: vec![ParameterSpec {

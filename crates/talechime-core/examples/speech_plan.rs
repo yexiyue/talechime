@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         voices: vec!["narrator".into(), "actor".into()],
         native_streaming: false,
         style: false,
+        style_spec: None,
         cloning: false,
         pronunciation: false,
 

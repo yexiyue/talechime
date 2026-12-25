@@ -29,6 +29,7 @@ impl Backend for Fixture {
             voice_names: Default::default(),
             native_streaming: true,
             style: true,
+            style_spec: None,
             cloning: false,
             pronunciation: false,
 

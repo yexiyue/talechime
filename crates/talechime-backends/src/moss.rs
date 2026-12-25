@@ -37,6 +37,7 @@ fn nano_capabilities(directory: &std::path::Path) -> anyhow::Result<Capabilities
         native_streaming: true,
         cloning: true,
         style: false,
+        style_spec: None,
         compiled_devices: Vec::new(),
         pronunciation: false,
 

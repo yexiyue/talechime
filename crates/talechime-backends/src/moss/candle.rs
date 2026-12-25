@@ -53,6 +53,7 @@ pub fn capabilities(root: &Path, mode: Mode) -> anyhow::Result<Capabilities> {
         native_streaming: true,
         cloning: true,
         style: false,
+        style_spec: None,
         pronunciation: false,
 
         parameters: params::catalog(),

@@ -5,7 +5,7 @@ pub mod resources;
 mod runtime;
 use std::path::{Path, PathBuf};
 use talechime_core::backend::{Backend, BackendError, Segmentation, Streaming};
-use talechime_protocol::{Capabilities, Device};
+use talechime_protocol::{Capabilities, Device, StyleOption, StyleSpec, StyleTagGroup};
 use tokio::sync::{mpsc, oneshot};
 pub const MODEL: &str = "0.6b";
 pub(crate) type ModelFiles = std::collections::BTreeMap<PathBuf, PathBuf>;
@@ -28,6 +28,7 @@ pub fn capabilities(directory: &Path) -> anyhow::Result<Capabilities> {
         native_streaming: false,
         cloning: true,
         style: true,
+        style_spec: Some(style_spec()),
         compiled_devices: Vec::new(),
         pronunciation: false,
 
@@ -38,6 +39,121 @@ pub fn capabilities(directory: &Path) -> anyhow::Result<Capabilities> {
         caps.voices.push(voice.id);
     }
     Ok(caps)
+}
+
+fn title_case(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut capitalize = true;
+    for ch in input.chars() {
+        if capitalize && ch.is_ascii_alphabetic() {
+            out.push(ch.to_ascii_uppercase());
+            capitalize = false;
+        } else {
+            out.push(ch);
+            if ch == ' ' || ch == '-' {
+                capitalize = true;
+            }
+        }
+    }
+    out
+}
+
+fn translated_options(pairs: &[(&str, &str)]) -> Vec<StyleOption> {
+    pairs
+        .iter()
+        .map(|(en, zh)| StyleOption::new(*en, *zh, title_case(en)).with_alias(*zh))
+        .collect()
+}
+
+fn dialect_label_en(zh: &str) -> &'static str {
+    match zh {
+        "河南话" => "Henan dialect",
+        "陕西话" => "Shaanxi dialect",
+        "四川话" => "Sichuan dialect",
+        "贵州话" => "Guizhou dialect",
+        "云南话" => "Yunnan dialect",
+        "桂林话" => "Guilin dialect",
+        "济南话" => "Jinan dialect",
+        "石家庄话" => "Shijiazhuang dialect",
+        "甘肃话" => "Gansu dialect",
+        "宁夏话" => "Ningxia dialect",
+        "青岛话" => "Qingdao dialect",
+        "东北话" => "Northeast dialect",
+        _ => "Chinese dialect",
+    }
+}
+
+fn accent_label_zh(en: &str) -> &'static str {
+    match en {
+        "american accent" => "美式口音",
+        "british accent" => "英式口音",
+        "australian accent" => "澳式口音",
+        "chinese accent" => "中式英语口音",
+        "canadian accent" => "加拿大口音",
+        "indian accent" => "印度口音",
+        "korean accent" => "韩式口音",
+        "portuguese accent" => "葡式口音",
+        "russian accent" => "俄式口音",
+        "japanese accent" => "日式口音",
+        _ => "英文口音",
+    }
+}
+
+fn style_spec() -> StyleSpec {
+    use talechime_omnivoice::frontend::{ACCENTS, AGES, DIALECTS, GENDERS, PITCHES, STYLES};
+    StyleSpec::TagGroups {
+        separator: ", ".into(),
+        groups: vec![
+            StyleTagGroup {
+                id: "gender".into(),
+                label_zh: "性别".into(),
+                label_en: "Gender".into(),
+                exclusive_with: vec![],
+                options: translated_options(GENDERS),
+            },
+            StyleTagGroup {
+                id: "age".into(),
+                label_zh: "年龄".into(),
+                label_en: "Age".into(),
+                exclusive_with: vec![],
+                options: translated_options(AGES),
+            },
+            StyleTagGroup {
+                id: "pitch".into(),
+                label_zh: "音调".into(),
+                label_en: "Pitch".into(),
+                exclusive_with: vec![],
+                options: translated_options(PITCHES),
+            },
+            StyleTagGroup {
+                id: "style".into(),
+                label_zh: "风格".into(),
+                label_en: "Delivery".into(),
+                exclusive_with: vec![],
+                options: translated_options(STYLES),
+            },
+            StyleTagGroup {
+                id: "dialect".into(),
+                label_zh: "中文方言".into(),
+                label_en: "Chinese dialect".into(),
+                exclusive_with: vec!["accent".into()],
+                options: DIALECTS
+                    .iter()
+                    .map(|zh| StyleOption::new(*zh, *zh, dialect_label_en(zh)))
+                    .collect(),
+            },
+            StyleTagGroup {
+                id: "accent".into(),
+                label_zh: "英文口音".into(),
+                label_en: "English accent".into(),
+                exclusive_with: vec!["dialect".into()],
+                options: ACCENTS
+                    .iter()
+                    .map(|en| StyleOption::new(*en, accent_label_zh(en), title_case(en)))
+                    .collect(),
+            },
+        ],
+    }
 }
 pub fn compiled_devices() -> Vec<Device> {
     vec![

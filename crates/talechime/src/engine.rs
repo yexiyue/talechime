@@ -649,6 +649,7 @@ mod tests {
                 voice_names: Default::default(),
                 native_streaming: true,
                 style: false,
+                style_spec: None,
                 cloning: true,
                 pronunciation: false,
 

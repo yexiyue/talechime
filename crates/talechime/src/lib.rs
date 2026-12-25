@@ -69,7 +69,7 @@ pub use talechime_core::{
 };
 pub use talechime_protocol::{
     Capabilities, Device, EndReason, Event, ParamKind, ParamValue, ParameterSpec, SessionState,
-    SourceId, TextRange, text_hash,
+    SourceId, StyleOption, StyleSpec, StyleTagGroup, TextRange, text_hash,
 };
 pub use voice_studio::{DEFAULT_TRIAL_TEXT, DesignOptions, VoiceStudio, VoiceStudioError};
 

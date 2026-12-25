@@ -1,7 +1,7 @@
 //! IndexTTS emotion controls. Names mirror the model's eight emotion groups.
 use talechime_core::{backend::BackendError, params::GenerationParams};
 use talechime_indextts::Options;
-use talechime_protocol::{ParamKind, ParamValue, ParameterSpec};
+use talechime_protocol::{ParamKind, ParamValue, ParameterSpec, StyleOption, StyleSpec};
 
 const EMOTIONS: [(&str, &str, &str); 8] = [
     ("emo_happy", "happy", "高兴"),
@@ -13,6 +13,21 @@ const EMOTIONS: [(&str, &str, &str); 8] = [
     ("emo_surprised", "surprised", "惊讶"),
     ("emo_calm", "calm", "平静"),
 ];
+
+pub(super) fn style_spec() -> StyleSpec {
+    StyleSpec::SingleChoice {
+        options: EMOTIONS
+            .iter()
+            .map(|(_, en, zh)| {
+                let mut label_en = (*en).to_owned();
+                if let Some(first) = label_en.get_mut(0..1) {
+                    first.make_ascii_uppercase();
+                }
+                StyleOption::new(*en, *zh, label_en).with_alias(*zh)
+            })
+            .collect(),
+    }
+}
 
 pub(super) fn catalog() -> Vec<ParameterSpec> {
     let mut specs = vec![

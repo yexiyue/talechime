@@ -39,6 +39,7 @@ impl Backend for Fixture {
             compiled_devices: vec![],
             native_streaming: true,
             style: true,
+            style_spec: None,
             cloning: false,
             pronunciation: false,
             parameters: vec![talechime_protocol::ParameterSpec {

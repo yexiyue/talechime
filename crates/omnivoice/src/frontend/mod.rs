@@ -25,7 +25,9 @@ pub use language::resolve_language;
 pub use text::{
     add_punctuation, chunk_text_punctuation, combine_text, tokenize_with_nonverbal_tags,
 };
-pub use voice_design::{contains_cjk, resolve_instruct};
+pub use voice_design::{
+    ACCENTS, AGES, DIALECTS, GENDERS, PITCHES, STYLES, contains_cjk, resolve_instruct,
+};
 
 #[derive(Debug, Clone)]
 pub struct Frontend {

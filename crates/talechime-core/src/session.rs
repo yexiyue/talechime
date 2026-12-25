@@ -644,6 +644,7 @@ mod tests {
                 voices: vec!["Weiguo".into(), "Zf002".into()],
                 native_streaming: false,
                 style: false,
+                style_spec: None,
                 compiled_devices: Vec::new(),
                 cloning: false,
                 pronunciation: false,

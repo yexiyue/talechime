@@ -15,6 +15,7 @@ fn capabilities() -> Capabilities {
         native_streaming: true,
         cloning: false,
         style: false,
+        style_spec: None,
         pronunciation: false,
 
         parameters: vec![],

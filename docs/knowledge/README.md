@@ -21,6 +21,7 @@
 | [会话与宿主集成背景](booksource.md) | 历史所有权和计划入口演进，含 TRNovel 与旧协议背景；不能用于恢复已删除的书源模块或 wire 命令 |
 | [Windows 音色临时文件与独立租约](lessons/windows-voice-scratch-leases.md) | Windows 已验证：内容重开、目录发布与回收的 lease 边界；其他平台本轮未验证 |
 | [编辑后重新打开音色](lessons/voice-description-integrity.md) | 2026-12-19，v3 参考指纹与资产摘要分工，编辑后读取、缓存物化和重导回归 |
+| [Fish Audio Drama 3 集成调研](plans/fish-drama-3-2026-12-19.md) | 候选，云端多人请求缺口、S3 Pro 对照与本地内存约束，未试听 |
 | [Fish Audio Windows 代理](lessons/fish-audio-windows-proxy.md) | 2026-11-11 单机云合成代理排查，真实试听与克隆仍未验收 |
 | [HeyGen provider 实施验收](../records/tts-core/heygen-cloud-provider-2026-11-11.md) | 2026-11-11 Windows mock 与真实 MP3 合成/解码通过，PCM、人工听感和其他平台未验收 |
 

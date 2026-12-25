@@ -6,11 +6,13 @@ mod codec;
 pub mod headings;
 mod message;
 mod params;
+mod style;
 mod verification;
 
 pub use codec::*;
 pub use message::*;
 pub use params::*;
+pub use style::*;
 pub use verification::*;
 
 /// Supported protocol major version.

@@ -39,6 +39,7 @@ pub fn capabilities(root: &Path) -> anyhow::Result<Capabilities> {
         native_streaming: false,
         cloning: true,
         style: true,
+        style_spec: Some(params::style_spec()),
         compiled_devices: Vec::new(),
         pronunciation: true,
 

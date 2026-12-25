@@ -164,11 +164,19 @@ pub(crate) fn validate_style(
     style: Option<&str>,
     capabilities: &Capabilities,
 ) -> Result<(), ConfigError> {
-    if style.is_some_and(|style| {
-        !capabilities.style || style.trim().is_empty() || style.chars().count() > 200
-    }) {
+    let Some(style) = style else {
+        return Ok(());
+    };
+    if !capabilities.style || style.trim().is_empty() {
         return Err(ConfigError::Invalid(
-            "style is unsupported by this model or exceeds 200 characters".into(),
+            "style is unsupported by this model or blank".into(),
+        ));
+    }
+    if let Some(spec) = &capabilities.style_spec {
+        spec.validate(style).map_err(ConfigError::Invalid)?;
+    } else if style.chars().count() > 200 {
+        return Err(ConfigError::Invalid(
+            "style exceeds 200 characters".into(),
         ));
     }
     Ok(())
@@ -205,6 +213,7 @@ mod tests {
             voices: vec!["Zf001".into()],
             native_streaming: false,
             style: false,
+            style_spec: None,
             compiled_devices: Vec::new(),
             cloning: false,
             pronunciation: false,
@@ -431,6 +440,7 @@ mod tests {
             backend: "moss".into(),
             native_streaming: false,
             style: false,
+            style_spec: None,
             compiled_devices: Vec::new(),
             cloning: false,
             pronunciation: false,

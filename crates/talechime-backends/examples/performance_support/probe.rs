@@ -553,6 +553,7 @@ impl Backend for Fixture {
             compiled_devices: vec![talechime_protocol::Device::Cpu],
             native_streaming: true,
             style: false,
+            style_spec: None,
             cloning: false,
             pronunciation: false,
 

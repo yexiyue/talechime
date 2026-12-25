@@ -14,7 +14,7 @@ static INSTRUCT_ALL_VALID: OnceLock<HashSet<&'static str>> = OnceLock::new();
 static INSTRUCT_VALID_EN: OnceLock<Vec<&'static str>> = OnceLock::new();
 static INSTRUCT_VALID_ZH: OnceLock<Vec<&'static str>> = OnceLock::new();
 
-const DIALECTS: &[&str] = &[
+pub const DIALECTS: &[&str] = &[
     "河南话",
     "陕西话",
     "四川话",
@@ -29,7 +29,7 @@ const DIALECTS: &[&str] = &[
     "东北话",
 ];
 
-const ACCENTS: &[&str] = &[
+pub const ACCENTS: &[&str] = &[
     "american accent",
     "british accent",
     "australian accent",
@@ -42,24 +42,27 @@ const ACCENTS: &[&str] = &[
     "japanese accent",
 ];
 
-const TRANSLATED_CATEGORIES: &[&[(&str, &str)]] = &[
-    &[("male", "男"), ("female", "女")],
-    &[
-        ("child", "儿童"),
-        ("teenager", "少年"),
-        ("young adult", "青年"),
-        ("middle-aged", "中年"),
-        ("elderly", "老年"),
-    ],
-    &[
-        ("very low pitch", "极低音调"),
-        ("low pitch", "低音调"),
-        ("moderate pitch", "中音调"),
-        ("high pitch", "高音调"),
-        ("very high pitch", "极高音调"),
-    ],
-    &[("whisper", "耳语")],
+pub const GENDERS: &[(&str, &str)] = &[("male", "男"), ("female", "女")];
+
+pub const AGES: &[(&str, &str)] = &[
+    ("child", "儿童"),
+    ("teenager", "少年"),
+    ("young adult", "青年"),
+    ("middle-aged", "中年"),
+    ("elderly", "老年"),
 ];
+
+pub const PITCHES: &[(&str, &str)] = &[
+    ("very low pitch", "极低音调"),
+    ("low pitch", "低音调"),
+    ("moderate pitch", "中音调"),
+    ("high pitch", "高音调"),
+    ("very high pitch", "极高音调"),
+];
+
+pub const STYLES: &[(&str, &str)] = &[("whisper", "耳语")];
+
+const TRANSLATED_CATEGORIES: &[&[(&str, &str)]] = &[GENDERS, AGES, PITCHES, STYLES];
 
 pub fn contains_cjk(text: &str) -> bool {
     text.chars()

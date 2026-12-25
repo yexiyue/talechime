@@ -3,7 +3,9 @@ pub mod resources;
 mod runtime;
 use std::path::{Path, PathBuf};
 use talechime_core::backend::{Backend, BackendError, Streaming};
-use talechime_protocol::{Capabilities, Device, ParamKind, ParamValue, ParameterSpec};
+use talechime_protocol::{
+    Capabilities, Device, ParamKind, ParamValue, ParameterSpec, StyleOption, StyleSpec,
+};
 use tokio::sync::{mpsc, oneshot};
 
 pub const MODEL: &str = "0.5b";
@@ -30,6 +32,7 @@ pub fn capabilities(root: &Path) -> anyhow::Result<Capabilities> {
         native_streaming: true,
         cloning: true,
         style: true,
+        style_spec: Some(style_spec()),
         compiled_devices: Vec::new(),
         pronunciation: false,
 
@@ -48,6 +51,26 @@ pub fn capabilities(root: &Path) -> anyhow::Result<Capabilities> {
             },
         ],
     })
+}
+
+fn style_spec() -> StyleSpec {
+    StyleSpec::FreeText {
+        max_chars: 200,
+        forbidden_substrings: vec!["<|".into(), "|>".into()],
+        recommended_max_chars: None,
+        placeholder_zh: "描述语气、语速或方言，例如：请用温柔平静的语气说。".into(),
+        placeholder_en: "Describe tone, pacing, or dialect, e.g. Speak in a warm, calm tone."
+            .into(),
+        presets: vec![
+            StyleOption::new("请用温柔平静的语气说。", "温柔平静", "Warm & calm"),
+            StyleOption::new("请用轻快愉悦的语气说。", "轻快愉悦", "Cheerful"),
+            StyleOption::new("请用略带伤感的语气说。", "略带伤感", "Slightly sad"),
+            StyleOption::new("请用严肃沉稳的语气说。", "严肃沉稳", "Serious & steady"),
+            StyleOption::new("请用较慢的语速轻声说。", "放慢轻声", "Slow & soft"),
+            StyleOption::new("请用四川话说。", "四川话", "Sichuan dialect"),
+            StyleOption::new("请用广东话说。", "粤语", "Cantonese"),
+        ],
+    }
 }
 pub fn compiled_devices() -> Vec<Device> {
     vec![

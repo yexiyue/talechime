@@ -14,6 +14,7 @@ fn capabilities(style: bool) -> Capabilities {
         voices: vec!["A".into(), "B".into(), "unselected".into()],
         native_streaming: true,
         style,
+        style_spec: None,
         cloning: false,
         pronunciation: false,
 

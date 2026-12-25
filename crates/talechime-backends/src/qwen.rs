@@ -44,6 +44,7 @@ pub fn capabilities() -> Capabilities {
         native_streaming: true,
         cloning: false,
         style: false,
+        style_spec: None,
         compiled_devices: Vec::new(),
         pronunciation: false,
 
@@ -55,6 +56,7 @@ pub fn model_capabilities(model: models::Model) -> Capabilities {
     caps.model = Some(model.id().into());
     caps.model_name = model.name().into();
     caps.style = model == models::Model::Custom17;
+    caps.style_spec = (model == models::Model::Custom17).then(custom_voice_style_spec);
     if model.is_base() {
         caps.voices.clear();
         caps.voice_names.clear();
@@ -62,6 +64,26 @@ pub fn model_capabilities(model: models::Model) -> Capabilities {
         caps.cloning = true;
     }
     caps
+}
+
+fn custom_voice_style_spec() -> talechime_protocol::StyleSpec {
+    use talechime_protocol::{StyleOption, StyleSpec};
+    StyleSpec::FreeText {
+        max_chars: 200,
+        forbidden_substrings: vec![],
+        recommended_max_chars: None,
+        placeholder_zh: "自然语言描述情绪、语速或场景，例如：用温柔、平静的语气讲述。".into(),
+        placeholder_en: "Describe emotion, pacing, or delivery, e.g. Speak in a warm, calm tone."
+            .into(),
+        presets: vec![
+            StyleOption::new("用温柔、平静的语气讲述。", "温柔平静", "Warm & calm"),
+            StyleOption::new("用轻快、愉悦的语气讲述。", "轻快愉悦", "Cheerful"),
+            StyleOption::new("用略带伤感的语气讲述。", "略带伤感", "Slightly sad"),
+            StyleOption::new("语气带些怒意，保持克制。", "克制怒意", "Restrained anger"),
+            StyleOption::new("用略显紧张、低沉的语气讲述。", "紧张低沉", "Tense & low"),
+            StyleOption::new("语气中带一点惊讶。", "略带惊讶", "Surprised"),
+        ],
+    }
 }
 pub fn voice_store(
     directory: &std::path::Path,

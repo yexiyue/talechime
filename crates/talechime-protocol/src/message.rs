@@ -134,6 +134,9 @@ pub struct Capabilities {
     pub voices: Vec<String>,
     pub native_streaming: bool,
     pub style: bool,
+    /// Structured style instruction contract when `style` is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style_spec: Option<crate::StyleSpec>,
     pub cloning: bool,
     pub pronunciation: bool,
     /// Generation parameters this model accepts; see [`crate::ParameterSpec`].

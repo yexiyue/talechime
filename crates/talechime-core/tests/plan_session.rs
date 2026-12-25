@@ -71,6 +71,7 @@ impl FixtureBackend {
                 voices: vec!["A".into(), "B".into()],
                 native_streaming: true,
                 style: true,
+                style_spec: None,
                 cloning: false,
                 pronunciation: false,
 

@@ -24,6 +24,7 @@ impl Backend for DemoBackend {
             voices: vec!["A".into(), "B".into()],
             native_streaming: false,
             style: false,
+            style_spec: None,
             cloning: false,
             pronunciation: false,
 
