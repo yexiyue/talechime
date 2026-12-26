@@ -15,9 +15,9 @@ from smoke import protocol_version
 import argparse
 
 
-def run(*args, **kwargs):
+def run(*args, timeout=60, **kwargs):
     try:
-        return subprocess.run(args, check=True, timeout=60, **kwargs)
+        return subprocess.run(args, check=True, timeout=timeout, **kwargs)
     except subprocess.CalledProcessError as error:
         if error.stdout:
             print(error.stdout, file=sys.stderr)
@@ -27,7 +27,7 @@ def run(*args, **kwargs):
 
 
 def build_global_installers(*extra_args):
-    run('dist', 'build', '--artifacts', 'global', *extra_args, '--output-format=json',
+    run('dist', 'build', '--artifacts', 'global', *extra_args, '--output-format=json', timeout=600,
         stdout=subprocess.DEVNULL)
 
 
@@ -36,7 +36,7 @@ def main(app, target, skip_build=False, build_installers=False):
         raise ValueError('Only the Talechime distribution is supported')
     if not skip_build:
         run(sys.executable, '.github/scripts/configure-release.py', target)
-        run('dist', 'generate', '--check')
+        run('dist', 'generate', '--check', timeout=600)
         subprocess.run([sys.executable, '.github/scripts/prepare-notices.py'], check=True)
         subprocess.run(['dist', 'build', '--artifacts', 'local', '--target', target], check=True)
         build_global_installers()
