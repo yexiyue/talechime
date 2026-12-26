@@ -44,18 +44,8 @@ pub mod qwen;
     feature = "moss"
 ))]
 pub mod reference;
-#[cfg(any(
-    feature = "moss",
-    feature = "qwen",
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "asr",
-    feature = "performance-tools",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts",
-))]
 mod resources;
+pub use resources::pinned::{PinnedFile, PinnedManifest, PinnedScan};
 #[cfg(feature = "voxcpm")]
 pub mod voxcpm;
 
@@ -67,3 +57,8 @@ pub use registry::{PrepareOptions, ReferenceVoice, Registry, ResolvedModel, Reso
 mod resource_state;
 mod resource_worker;
 pub use resource_state::ResourceStatus;
+
+/// Fixed Qwen3-ASR 0.6B files shared by standalone transcription and readback.
+pub const QWEN_ASR_MANIFEST: &str = include_str!("asr/qwen06.json");
+
+pub use resources::ResourcePlan;

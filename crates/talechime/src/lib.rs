@@ -33,20 +33,27 @@ mod model_preparation;
 mod player;
 mod voice_studio;
 
+#[cfg(feature = "speaker-embedding")]
+pub mod speaker;
 pub use catalog::{ModelInfo, model_catalog};
 /// Host-facing download configuration and registry access for model resources.
 pub use talechime_backends::downloads::{
     DownloadConfig, DownloadFailure, DownloadOptions, DownloadTransport, Downloads,
     FileProgressBridge, default_cache_dir,
 };
+pub use talechime_backends::{PinnedFile, PinnedManifest, PinnedScan};
 pub use talechime_backends::{
     PrepareOptions, Registry, ResolvedModel, ResourceInventory, ResourceStatus,
 };
+#[cfg(feature = "transcription")]
+pub mod transcription;
 pub use talechime_core::design;
 pub use talechime_core::design::{
     DesignOutput, DesignRequest, EngineInfo, InputConstraints, VoiceDesigner,
 };
 pub use talechime_core::paths::VOICE_LIBRARY_DIR;
+#[cfg(feature = "transcription")]
+pub use transcription::QwenTranscriber;
 pub type DesignerHandle = std::rc::Rc<dyn VoiceDesigner>;
 pub use engine::{Engine, EngineError, ModelOptions, PcmStream, run_local};
 pub use listening::{Listening, ListeningHandle, ListeningOptions, ListeningSession};
@@ -106,3 +113,5 @@ pub async fn prepare_readback(
     )
     .await
 }
+
+pub use talechime_backends::ResourcePlan;

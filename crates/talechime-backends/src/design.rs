@@ -9,15 +9,22 @@ use talechime_core::design::{EngineInfo, VoiceDesigner};
 #[cfg(feature = "moss")]
 mod moss;
 #[cfg(feature = "omnivoice")]
-mod omnivoice;
+pub(crate) mod omnivoice;
 #[cfg(feature = "qwen")]
 mod qwen;
 #[cfg(feature = "voxcpm")]
-mod voxcpm;
+pub(crate) mod voxcpm;
 
 #[cfg(any(feature = "qwen", feature = "omnivoice", test))]
 pub(crate) mod thread;
 
+#[cfg(any(
+    feature = "voxcpm",
+    feature = "omnivoice",
+    feature = "qwen",
+    feature = "moss"
+))]
+mod resources;
 pub type DesignerHandle = Rc<dyn VoiceDesigner>;
 
 static DESIGNERS: &[fn(crate::downloads::Downloads) -> DesignerHandle] = &[

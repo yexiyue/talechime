@@ -7,7 +7,15 @@ use talechime_core::design::{
 use talechime_protocol::Event;
 use tokio::sync::mpsc;
 
-pub(super) const ID: &str = "voxcpm";
+pub(crate) const ID: &str = "voxcpm";
+
+pub(super) fn devices() -> Vec<talechime_protocol::Device> {
+    let compiled = Model::Q8.compiled_devices();
+    voxcpm::available_devices()
+        .into_iter()
+        .filter(|device| compiled.contains(device))
+        .collect()
+}
 
 pub(super) struct Engine(pub(crate) crate::downloads::Downloads);
 impl VoiceDesigner for Engine {
@@ -23,14 +31,10 @@ impl VoiceDesigner for Engine {
                         .await?;
                 let ready = status == crate::ResourceStatus::Ready;
                 let missing = status.missing_bytes();
-                let devices = voxcpm::available_devices()
-                    .into_iter()
-                    .filter(|device| variant.compiled_devices().contains(device))
-                    .collect();
                 EngineInfo {
                     id: ID,
                     name: "VoxCPM 2B · 描述合成",
-                    devices,
+                    devices: devices(),
                     inputs: InputConstraints {
                         text_max_chars: 100,
                         description_max_chars: Some(200),

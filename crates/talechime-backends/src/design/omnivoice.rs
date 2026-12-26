@@ -7,7 +7,7 @@ use talechime_core::design::{
 use talechime_protocol::Event;
 use tokio::sync::mpsc;
 
-pub(super) const ID: &str = "omnivoice";
+pub(crate) const ID: &str = "omnivoice";
 
 pub(super) struct Engine(pub(crate) crate::downloads::Downloads);
 impl VoiceDesigner for Engine {

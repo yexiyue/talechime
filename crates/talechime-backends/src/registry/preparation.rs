@@ -21,6 +21,25 @@ impl Default for PrepareOptions {
     }
 }
 impl ResolvedModel {
+    /// Inspect once and retain precisely the missing files for explicit host confirmation.
+    #[cfg(any(
+        feature = "voxcpm",
+        feature = "omnivoice",
+        feature = "qwen",
+        feature = "moss",
+        feature = "kokoro",
+        feature = "cosyvoice3",
+        feature = "indextts"
+    ))]
+    pub async fn resource_plan(&self) -> anyhow::Result<crate::ResourcePlan> {
+        crate::ResourcePlan::scan(
+            self.adapter.id(),
+            &self.adapter.manifests(),
+            &self.downloads,
+        )
+        .await
+    }
+
     /// Download and verify this model's resources without loading it. Hosts use
     /// this for explicit resource preparation; [`Self::prepare`] still runs the
     /// same download pass before loading.

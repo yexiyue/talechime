@@ -3,46 +3,15 @@
 //! Every entry pins an immutable upstream commit. Downloads go through the
 //! shared HF cache (see [`crate::downloads`]) and verify the pinned size and
 //! SHA-256. Local-conversion inputs also use explicit integrity checks.
+pub(crate) mod pinned;
 use serde::Deserialize;
-#[cfg(any(feature = "performance-tools", test))]
 use sha2::{Digest, Sha256};
-#[cfg(any(feature = "performance-tools", test))]
 use std::io::Read;
 #[cfg(any(feature = "performance-tools", test))]
 use std::path::Path;
-#[cfg(any(
-    feature = "moss",
-    feature = "qwen",
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "asr",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
 use talechime_protocol::Event;
-#[cfg(any(
-    feature = "moss",
-    feature = "qwen",
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "asr",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
 use tokio::sync::mpsc;
 
-#[cfg(any(
-    feature = "moss",
-    feature = "qwen",
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "asr",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
 #[derive(Deserialize)]
 pub(crate) struct Resource {
     /// Logical name used by the model loader.
@@ -57,21 +26,14 @@ pub(crate) struct Resource {
     pub sha256: String,
 }
 
-#[cfg(any(
-    feature = "moss",
-    feature = "qwen",
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "asr",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
 impl Resource {
     fn validate(&self) -> anyhow::Result<()> {
         fn relative(value: &str) -> bool {
             !value.is_empty()
-                && !value.contains('\\')
+                && !value.contains(['\\', ':', '\0'])
+                && value
+                    .split('/')
+                    .all(|part| !matches!(part, "" | "." | ".."))
                 && std::path::Path::new(value)
                     .components()
                     .all(|part| matches!(part, std::path::Component::Normal(_)))
@@ -192,36 +154,12 @@ pub(crate) async fn cached_manifests_status(
     })
 }
 
-#[cfg(any(
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "qwen",
-    feature = "moss",
-    feature = "asr",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
-struct CacheInventory {
-    status: crate::ResourceStatus,
-    paths: std::collections::BTreeMap<String, std::path::PathBuf>,
-    first_missing: Option<String>,
-    #[cfg_attr(
-        not(any(
-            feature = "voxcpm",
-            feature = "omnivoice",
-            feature = "qwen",
-            feature = "moss",
-            feature = "kokoro",
-            feature = "cosyvoice3",
-            feature = "indextts"
-        )),
-        expect(
-            dead_code,
-            reason = "recognizer-only builds do not request confirmation identities"
-        )
-    )]
-    fingerprint: String,
+pub(crate) struct CacheInventory {
+    pub(crate) status: crate::ResourceStatus,
+    pub(crate) paths: std::collections::BTreeMap<String, std::path::PathBuf>,
+    pub(crate) missing: Vec<Resource>,
+    pub(crate) first_missing: Option<String>,
+    pub(crate) fingerprint: String,
 }
 
 #[cfg(any(
@@ -234,106 +172,101 @@ struct CacheInventory {
     feature = "cosyvoice3",
     feature = "indextts"
 ))]
-async fn scan_manifest(
+pub(crate) async fn scan_manifest(
     manifest: &str,
     downloads: crate::downloads::Downloads,
 ) -> anyhow::Result<CacheInventory> {
     let manifest = manifest.to_owned();
     crate::resource_worker::run(move |control| {
-        use sha2::{Digest, Sha256};
         let entries: Vec<Resource> = serde_json::from_str(&manifest)?;
-        anyhow::ensure!(!entries.is_empty(), "empty model resource manifest");
-        let total = entries.len();
-        let mut names = std::collections::BTreeSet::new();
-        let mut ready = 0usize;
-        let mut missing_bytes = 0u64;
-        let mut paths = std::collections::BTreeMap::new();
-        let mut first_missing = None;
-        let mut fingerprint = Sha256::new();
-        for entry in entries {
-            entry.validate()?;
-            anyhow::ensure!(
-                names.insert(entry.path.clone()),
-                "duplicate model resource path"
-            );
-            let resource = crate::downloads::HubResource {
-                repo: &entry.repo,
-                revision: &entry.revision,
-                filename: &entry.filename,
-                size: entry.size,
-                sha256: &entry.sha256,
-            };
-            let found = downloads.resolve_resource(resource, || control.check())?;
-            for value in [
-                &entry.path,
-                &entry.repo,
-                &entry.revision,
-                &entry.filename,
-                &entry.sha256,
-            ] {
-                fingerprint.update((value.len() as u64).to_le_bytes());
-                fingerprint.update(value.as_bytes());
-            }
-            {
-                fingerprint.update(entry.size.to_le_bytes());
-                fingerprint.update([u8::from(found.is_some())]);
-            }
-            if let Some(path) = found {
-                ready += 1;
-                paths.insert(entry.path, path);
-            } else {
-                missing_bytes = missing_bytes.saturating_add(entry.size);
-                first_missing.get_or_insert_with(|| {
-                    format!("{}@{}/{}", entry.repo, entry.revision, entry.filename)
-                });
-            }
-        }
-        let status = if ready == total {
-            crate::ResourceStatus::Ready
-        } else if ready == 0 {
-            crate::ResourceStatus::Missing { missing_bytes }
-        } else {
-            crate::ResourceStatus::Partial {
-                ready,
-                total,
-                missing_bytes,
-            }
-        };
-        Ok(CacheInventory {
-            status,
-            paths,
-            first_missing,
-            fingerprint: format!("{:x}", fingerprint.finalize()),
+        scan_entries(entries, |entry| {
+            pinned::check_destinations(downloads.cache_dir(), entry)?;
+            downloads.resolve_resource(
+                crate::downloads::HubResource {
+                    repo: &entry.repo,
+                    revision: &entry.revision,
+                    filename: &entry.filename,
+                    size: entry.size,
+                    sha256: &entry.sha256,
+                },
+                || control.check(),
+            )
         })
     })
     .await
 }
 
-/// A stable snapshot binds both resource identities and each file's readiness.
-#[cfg(any(
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "qwen",
-    feature = "moss",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
-pub(crate) async fn inventory_identity(
-    manifests: &[&str],
-    downloads: crate::downloads::Downloads,
-) -> anyhow::Result<(u64, String)> {
-    use sha2::{Digest, Sha256};
-    anyhow::ensure!(!manifests.is_empty(), "no model resource manifests");
-    let mut hash = Sha256::new();
-    let mut missing = 0u64;
-    for manifest in manifests {
-        let inventory = scan_manifest(manifest, downloads.clone()).await?;
-        missing = missing.saturating_add(inventory.status.missing_bytes());
-        hash.update(inventory.fingerprint.as_bytes());
+fn validate_entries(resources: &[Resource]) -> anyhow::Result<()> {
+    anyhow::ensure!(!resources.is_empty(), "empty model resource manifest");
+    let mut names = std::collections::BTreeSet::new();
+    for entry in resources {
+        entry.validate()?;
+        anyhow::ensure!(names.insert(&entry.path), "duplicate model resource path");
     }
-    Ok((missing, format!("{:x}", hash.finalize())))
+    Ok(())
 }
+
+fn scan_entries(
+    entries: Vec<Resource>,
+    resolve: impl Fn(&Resource) -> anyhow::Result<Option<std::path::PathBuf>>,
+) -> anyhow::Result<CacheInventory> {
+    validate_entries(&entries)?;
+    let total = entries.len();
+    let mut ready = 0usize;
+    let mut missing_bytes = 0u64;
+    let mut paths = std::collections::BTreeMap::new();
+    let mut first_missing = None;
+    let mut missing = Vec::new();
+    let mut fingerprint = Sha256::new();
+    for entry in entries {
+        let found = resolve(&entry)?;
+        for value in [
+            &entry.path,
+            &entry.repo,
+            &entry.revision,
+            &entry.filename,
+            &entry.sha256,
+        ] {
+            fingerprint.update((value.len() as u64).to_le_bytes());
+            fingerprint.update(value.as_bytes());
+        }
+        {
+            fingerprint.update(entry.size.to_le_bytes());
+            fingerprint.update([u8::from(found.is_some())]);
+        }
+        if let Some(path) = found {
+            ready += 1;
+            paths.insert(entry.path, path);
+        } else {
+            missing_bytes = missing_bytes.saturating_add(entry.size);
+            first_missing.get_or_insert_with(|| {
+                format!("{}@{}/{}", entry.repo, entry.revision, entry.filename)
+            });
+            missing.push(entry);
+        }
+    }
+    let status = if ready == total {
+        crate::ResourceStatus::Ready
+    } else if ready == 0 {
+        crate::ResourceStatus::Missing { missing_bytes }
+    } else {
+        crate::ResourceStatus::Partial {
+            ready,
+            total,
+            missing_bytes,
+        }
+    };
+    Ok(CacheInventory {
+        status,
+        paths,
+        missing,
+        first_missing,
+        fingerprint: format!("{:x}", fingerprint.finalize()),
+    })
+}
+
+mod plan;
+pub use plan::ResourcePlan;
 
 /// Recompute the SHA-256 of a local file; used for evidence receipts where no
 /// expected hash is pinned.
@@ -343,8 +276,7 @@ pub(crate) fn sha256_of(path: &Path) -> anyhow::Result<String> {
     hash_file(&mut file, || false)
 }
 
-#[cfg(any(feature = "performance-tools", test))]
-fn hash_file(file: &mut std::fs::File, cancelled: impl Fn() -> bool) -> anyhow::Result<String> {
+fn hash_file(file: &mut impl Read, cancelled: impl Fn() -> bool) -> anyhow::Result<String> {
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 65536];
     loop {
@@ -360,16 +292,6 @@ fn hash_file(file: &mut std::fs::File, cancelled: impl Fn() -> bool) -> anyhow::
 
 /// Fetch pinned resources and return their logical names and verified Hub paths.
 /// This operation does not create a model directory or write application data.
-#[cfg(any(
-    feature = "moss",
-    feature = "qwen",
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "asr",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
 pub(crate) async fn prepare_cached(
     namespace: &str,
     resources: Vec<Resource>,
@@ -377,16 +299,20 @@ pub(crate) async fn prepare_cached(
     progress: mpsc::Sender<Event>,
 ) -> anyhow::Result<Vec<(String, std::path::PathBuf)>> {
     use futures::{TryStreamExt, stream};
-    let mut names = std::collections::BTreeSet::new();
-    for entry in &resources {
-        entry.validate()?;
-        anyhow::ensure!(names.insert(&entry.path), "duplicate model resource path");
+    if resources.is_empty() {
+        return Ok(Vec::new());
     }
+    validate_entries(&resources)?;
     stream::iter(resources.into_iter().map(Ok::<_, anyhow::Error>))
         .map_ok(|resource| {
             let progress = progress.clone();
             async move {
-                let name = format!("{namespace}/{}", resource.path);
+                pinned::check_destinations(downloads.cache_dir(), &resource)?;
+                let name = if namespace.is_empty() {
+                    resource.path.clone()
+                } else {
+                    format!("{namespace}/{}", resource.path)
+                };
                 let identity = crate::downloads::HubResource {
                     repo: &resource.repo,
                     revision: &resource.revision,
@@ -428,15 +354,23 @@ mod tests {
             {"repo":"owner/model", "revision":revision, "filename":"b", "path":"b", "size":3, "sha256":format!("{:x}", Sha256::digest(b"xyz"))}
         ]).to_string();
         std::fs::write(dir.join("a"), b"abc").unwrap();
-        let first = inventory_identity(&[&manifest], downloads.clone())
+        let first = ResourcePlan::scan("test", &[&manifest], &downloads)
             .await
             .unwrap();
         std::fs::remove_file(dir.join("a")).unwrap();
         std::fs::write(dir.join("b"), b"xyz").unwrap();
-        let second = inventory_identity(&[&manifest], downloads).await.unwrap();
-        assert_eq!(first.0, 3);
-        assert_eq!(second.0, first.0);
-        assert_ne!(first.1, second.1);
+        let second = ResourcePlan::scan("test", &[&manifest], &downloads)
+            .await
+            .unwrap();
+        assert_eq!(first.inventory().missing_bytes, 3);
+        assert_eq!(
+            second.inventory().missing_bytes,
+            first.inventory().missing_bytes
+        );
+        assert_ne!(
+            first.inventory().fingerprint,
+            second.inventory().fingerprint
+        );
     }
 
     #[cfg(all(unix, feature = "voxcpm"))]

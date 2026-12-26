@@ -263,27 +263,6 @@ impl VoiceStudio {
     ) -> Result<VoiceCandidate, VoiceStudioError> {
         self.generate(options, progress, false).await
     }
-    /// Explicitly prepare one design engine using this studio's download settings.
-    pub async fn prepare_design(
-        &self,
-        id: &str,
-        progress: tokio::sync::mpsc::Sender<Event>,
-    ) -> Result<(), VoiceStudioError> {
-        let engine = self.designer(id)?;
-        if engine
-            .info(self.registry.root())
-            .await
-            .map_err(VoiceStudioError::from)?
-            .devices
-            .is_empty()
-        {
-            return Err(VoiceStudioError::new("design engine has no usable device"));
-        }
-        engine
-            .prepare(self.registry.root(), progress)
-            .await
-            .map_err(VoiceStudioError::from)
-    }
     fn designer(
         &self,
         id: &str,
@@ -816,9 +795,14 @@ mod tests {
         assert!(error.to_string().contains("prepare them explicitly"));
         assert!(rx.recv().await.is_none());
         assert!(studio.list().unwrap().is_empty());
-        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
-        studio.prepare_design("fake-designer", tx).await.unwrap();
-        assert!(matches!(rx.recv().await, Some(Event::ResourceState { .. })));
+        // A custom designer does not implicitly register a downloadable manifest.
+        #[cfg(any(
+            feature = "voxcpm",
+            feature = "omnivoice",
+            feature = "qwen",
+            feature = "moss"
+        ))]
+        assert!(studio.registry.design_plan("fake-designer").await.is_err());
     }
 
     #[tokio::test]

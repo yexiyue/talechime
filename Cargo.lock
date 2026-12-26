@@ -5083,6 +5083,8 @@ name = "talechime"
 version = "0.6.1"
 dependencies = [
  "anyhow",
+ "candle-core",
+ "candle-nn",
  "clap",
  "crossterm",
  "futures",
@@ -5093,6 +5095,8 @@ dependencies = [
  "talechime-backends",
  "talechime-core",
  "talechime-protocol",
+ "talechime-qwen3-asr",
+ "talechime-qwen3-tts",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

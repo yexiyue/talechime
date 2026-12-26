@@ -9,7 +9,9 @@
 let status = registry.resource_status("kokoro", Some("1.1-zh-g2pw")).await?;
 let model = registry.resolve("kokoro", Some("1.1-zh-g2pw"))?;
 let (progress, mut events) = tokio::sync::mpsc::channel(32);
-let download = model.prepare_resources(progress);
+let plan = model.resource_plan().await?;
+// 宿主核对 plan.inventory() 与用户确认的指纹和下载配置后执行。
+let download = plan.prepare(progress);
 let drain = async { while let Some(_event) = events.recv().await {} };
 let (result, ()) = tokio::join!(download, drain);
 result?;
@@ -18,9 +20,9 @@ result?;
 # }
 ```
 
-`resource_status` 离线校验完整性并报告缺失字节；宿主负责展示空间、取得用户的下载确认和维护任务状态。`prepare_resources` 下载并校验固定文件；`load_existing` 仅加载已就绪资源，不发起下载。进度事件可能被合并，任务返回值与重新盘点是终态依据。取消时丢弃下载 future 并等待退出，暂停前检查 `Downloads::checkpoint_failed()`；已完成文件和客户端断点保留。
+`resource_status` 离线校验完整性并报告缺失字节；宿主负责展示空间、取得用户的下载确认和维护任务状态。`ResourcePlan::prepare` 下载并校验计划中的文件；`load_existing` 仅加载已就绪资源，不发起下载。进度事件可能被合并，任务返回值与重新盘点是终态依据。取消时丢弃下载 future 并等待退出，暂停前检查 `Downloads::checkpoint_failed()`；已完成文件和客户端断点保留。
 
-需要确认具体下载集合的宿主使用 `resource_inventory` 取得缺失字节和不透明指纹，并在开始下载前重新盘点比较指纹。指纹覆盖每项固定身份和就绪状态，因此缺失文件互换但总大小不变也会要求重新确认。
+宿主从 `plan.inventory()` 取得缺失字节和不透明指纹，开始下载前重新生成计划并比较指纹。执行时消耗已核对的计划。此后被移除的文件留到下一次盘点和确认。指纹覆盖每项固定身份和就绪状态，因此缺失文件互换但总大小不变也会要求重新确认。
 
 `Registry::with_storage_paths` 分别接收应用持久数据、应用缓存和 `DownloadConfig` 中的 Hub 缓存绝对路径，拒绝重叠。音色和参考编码保存在应用数据，校准在应用缓存。`Registry::clear_calibration_cache` 只移除应用可再生校准记录，不删除共享模型或持久音色。共享缓存可能被其他应用使用，本次不提供共享模型文件删除接口。
 

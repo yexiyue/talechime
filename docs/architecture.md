@@ -1,5 +1,11 @@
 # 架构与集成
 
+## 嵌入式资源接口
+
+合成、设计和宿主自定义清单分别通过 `ResolvedModel::resource_plan`、`Registry::design_plan` 和 `PinnedManifest::plan` 返回同一类型的 `ResourcePlan`。计划冻结下载配置和缺失集。自定义清单可用 `inspect` 离线盘点，加载时使用 `verified_path` 或 `read_verified`。`Registry::shared_design_models` 声明可合并的任务。具体取舍见[职责决策](knowledge/decisions/model-resource-ownership.md)。
+
+启用 `transcription` 后可调用 `QwenTranscriber::manifest()`，为已准备的缓存保留一个 `QwenTranscriber::default()`，用 `session.transcribe(cache, samples)` 传入 16 kHz 单声道 PCM。启用 `speaker-embedding` 后通过 `speaker::EcapaEncoder` 加载已验证的权重并编码。两者可独立使用。
+
 Talechime 拥有语音合成和播放；章节获取、阅读界面、角色识别及角色音色绑定由使用方拥有。
 
 推理优化及 GPU feature 保留在模型库内；Metal 设备探测归适配器内部模块。
@@ -211,14 +217,14 @@ core 保留 `Playback`、配置、检查点和有界暂存。facade 的 `playbac
 
 `VoiceCandidate` 封装经过同一资产/WAV 校验的参考与只读元数据，构造不写文件。
 `VoiceStudio::design_candidate` 只使用已准备设计资源并返回候选，不下载、不写正式音色库；
-显式 `prepare_design` 沿用调用方 Registry 的下载设置。用户确认后由宿主调用
+宿主通过 `Registry::design_plan` 取得下载清单，确认后调用该计划的 `prepare`。用户确认后由宿主调用
 `VoiceLibrary::save_candidate`，同一候选重复提交返回相同资产；直接设计入库入口组合相同生成路径。
 候选可通过 `Engine::install_candidate` 适配到模型缓存，正式音色列表保持不变。
 `Engine::load` 先检查资源就绪，再沿用调用方 Registry 装配；`prepare_in` 是显式允许准备资源的入口。
 宿主负责候选身份、暂存预算、用户确认和媒体读取，基础库不引用桌面业务类型。
 
-资源盘点使用 `Registry::resource_inventory()` 返回缺失字节数和固定资源集合的就绪指纹；宿主在下载前重新盘点并比较指纹。
-显式下载调用 `ResolvedModel::prepare_resources()`；仅加载已就绪文件调用 `load_existing()`，不发起下载。
+资源盘点使用 `ResourcePlan::inventory()` 返回缺失字节数和固定资源集合的就绪指纹；宿主在下载前重新盘点并比较指纹。
+经确认的下载调用 `ResourcePlan::prepare()`；仅加载已就绪文件调用 `load_existing()`，不发起下载。
 
 宿主先设计候选并试听，最后显式提交的组合示例：
 
@@ -236,7 +242,7 @@ let asset = studio.library().save_candidate(&candidate)?;
 
 ## 固定 Hub 资源准备边界
 
-固定 Hub 清单为每个资源指定仓库、提交、文件名、大小与摘要。`Registry::resource_inventory` 盘点已校验资源，`ResolvedModel::prepare_resources` 统一下载缺失或损坏的文件，并直接从共享缓存加载；资源可跨仓库，运行时不转换或组装模型目录。下载取消后宿主等待任务退出并检查断点保存结果；资源就绪与真实推理分开验收。详见[资源准备说明](native-resource-preparation.md)。
+固定 Hub 清单为每个资源指定仓库、提交、文件名、大小与摘要。`ResolvedModel::resource_plan` 盘点已校验资源，`ResourcePlan::prepare` 下载计划内缺失或损坏的文件，并直接从共享缓存加载；资源可跨仓库，运行时不转换或组装模型目录。下载取消后宿主等待任务退出并检查断点保存结果；资源就绪与真实推理分开验收。详见[资源准备说明](native-resource-preparation.md)。
 
 Kokoro g2pW、CosyVoice3 和 IndexTTS 的运行时资源均通过固定 Hub 成品清单获取。旧原生转换 API、受控工作区和模型目录原子发布流程已移除；历史转换与逐张量对照的背景见[2026-11-05 核验](records/resources/native-preparation-2026-11-05.md)，不代表当前仍提供这些接口。当前直接缓存加载的验证及未验收边界见[2026-11-12 记录](records/resources/hf-cache-direct-2026-11-12.md)。
 

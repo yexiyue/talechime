@@ -372,6 +372,25 @@ impl Registry {
     pub async fn designers(&self) -> anyhow::Result<Vec<talechime_core::design::EngineInfo>> {
         crate::design::designers(&self.root, &self.downloads).await
     }
+    /// Complete weight sharing only: (design id, speech backend, speech model).
+    /// Partial overlap such as the MOSS codec does not make tasks interchangeable.
+    pub fn shared_design_models() -> &'static [(&'static str, &'static str, &'static str)] {
+        &[
+            #[cfg(feature = "voxcpm")]
+            (
+                crate::design::voxcpm::ID,
+                voxcpm::REGISTRATION.id,
+                voxcpm::REGISTRATION.default_model,
+            ),
+            #[cfg(feature = "omnivoice")]
+            (
+                crate::design::omnivoice::ID,
+                omnivoice::REGISTRATION.id,
+                omnivoice::REGISTRATION.default_model,
+            ),
+        ]
+    }
+
     /// Materialize a library asset; unmarked custom references are never replaced.
     pub async fn install_reference(
         &self,
@@ -481,30 +500,6 @@ impl Registry {
         adapter.resource_status(&self.root, &self.downloads).await
     }
 
-    /// Inventory the exact fixed files so a caller can detect same-size changes.
-    #[cfg(any(
-        feature = "kokoro",
-        feature = "qwen",
-        feature = "voxcpm",
-        feature = "omnivoice",
-        feature = "cosyvoice3",
-        feature = "indextts",
-        feature = "moss"
-    ))]
-    pub async fn resource_inventory(
-        &self,
-        backend: &str,
-        model: Option<&str>,
-    ) -> anyhow::Result<ResourceInventory> {
-        let selected = self.resolve(backend, model)?;
-        let manifests = selected.adapter.manifests();
-        let (missing_bytes, fingerprint) =
-            crate::resources::inventory_identity(&manifests, self.downloads.clone()).await?;
-        Ok(ResourceInventory {
-            missing_bytes,
-            fingerprint,
-        })
-    }
     pub fn capabilities(&self, backend: &str) -> anyhow::Result<Capabilities> {
         self.capabilities_for(backend, None)
     }
