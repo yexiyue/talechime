@@ -82,7 +82,7 @@ cargo run --release -- --backend moss --model nano-candle --tts-device cpu chapt
 | --- | --- | --- | --- |
 | MOSS / `moss` | Nano Candle `nano-candle`（默认）；Realtime `realtime-1.7b` | Nano 内置或固定导入音色；两档均不提供 style/instruction/language | Nano 默认 CPU，Metal / CUDA 需显式 feature；Realtime 为需 `moss-candle-*` 的 GPU 模型 |
 | Kokoro / `kokoro` | `1.1-zh-g2pw` | 官方中文预置音色，24 kHz 分段 PCM；支持 speed，无克隆/风格/原生流式 | Candle F32，CPU/Metal 已做官方对照，CUDA 待实机验证；工作区可显式[准备固定成品资源](docs/kokoro.md)，无需用户转换；0.6.1 标准包包含 CPU/g2pW，macOS 另含 Metal |
-| Qwen3-TTS / `qwen` | 0.6B、1.7B CustomVoice；0.6B、1.7B Base | CustomVoice 预置音色；1.7B CustomVoice 支持风格；Base 可导入参考音频克隆 | Candle CPU；Metal / CUDA 需 `qwen-metal` / `qwen-cuda` |
+| Qwen3-TTS / `qwen` | 0.6B、1.7B CustomVoice；0.6B、1.7B Base | CustomVoice 预置音色；1.7B CustomVoice 支持风格；Base 需显式选择导入的参考音色，不默认使用首条录音 | Candle CPU；Metal / CUDA 需 `qwen-metal` / `qwen-cuda` |
 | VoxCPM2 / `voxcpm` | 2B Q8 GGUF；另有实验 BF16 路径 | 固定参考音色、音色设计与原生流式 PCM | Candle CPU；Metal / CUDA 需 `voxcpm-metal` / `voxcpm-cuda` |
 | OmniVoice / `omnivoice` | 0.6B | 参考音色、音色设计、风格和生成期语速；按语义段输出 | Candle CPU；Metal / CUDA 需 `omnivoice-metal` / `omnivoice-cuda`；当前不是模型原生实时流式 |
 | CosyVoice3 / `cosyvoice3` | 0.5B，实验性 | 导入参考音色克隆，支持风格指令，24 kHz 原生流式输出 | Candle + ORT CPU 前端；可启用 Metal / CUDA；工作区可显式[准备固定成品](docs/cosyvoice3.md)；CPU/Metal 真实短句通过，旧数值门禁差异仍记录 |
@@ -230,3 +230,5 @@ Talechime 不获取章节、不分析角色，也不决定下一章。TRNovel �
 [公开模型仓库](https://huggingface.co/yexiyue/talechime-resources/tree/main)按后端分目录，WeText 由 CosyVoice3 和 IndexTTS 共享。首次切换固定版本可能需要联网准备。见[目录整理与 CPU 复验](docs/records/resources/hf-reorganization-2026-12-19.md)、[早期缓存验证](docs/records/resources/hf-cache-direct-2026-11-12.md)和 `use-hf-cache-directly`。配套源码尚未随 SDK 或应用发布。
 
 2026-11-13：Kokoro 支持数字后的全角百分号（如 50％），与半角百分数采用相同中文读法；孤立未知符号继续拒绝。文本推理身份已更新，旧宿主计划需显式重新生成，详见[规则与验证](docs/knowledge/decisions/kokoro-numeric-percent.md)。
+
+已有断句规划的 Rust 宿主可以用 [单元合成接口](docs/architecture.md#宿主已规划的合成单元)向 Qwen、VoxCPM、Nano、Kokoro、MOSS Realtime、OmniVoice、IndexTTS 和 CosyVoice3 提交一个完整单元。

@@ -3,6 +3,21 @@ use rubato::{
     Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
 };
 use std::path::Path;
+/// The model owns the prompt format and revision. Replacing either input
+/// under the same voice ID invalidates both disk and in-memory prompts.
+#[cfg(any(feature = "qwen", feature = "omnivoice"))]
+pub(crate) fn prompt_digest(path: &Path, transcript: &str) -> anyhow::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update((transcript.len() as u64).to_le_bytes());
+    hash.update(transcript.as_bytes());
+    std::io::copy(
+        &mut std::fs::File::open(path.join("reference.wav"))?,
+        &mut hash,
+    )?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 pub fn load(path: &Path, target_rate: u32) -> anyhow::Result<Vec<f32>> {
     let mut reader = hound::WavReader::open(path)?;
     let spec = reader.spec();

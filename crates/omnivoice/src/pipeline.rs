@@ -202,8 +202,22 @@ impl Pipeline {
     }
 
     pub fn generate(&self, request: &GenerationRequest) -> Result<Vec<DecodedAudio>> {
+        self.generate_audio(request, false)
+    }
+
+    /// Generate one indivisible text. Reject requests requiring long-form chunking
+    /// after the frontend accounts for the reference, duration and speed.
+    pub fn generate_unit(&self, request: &GenerationRequest) -> Result<Vec<DecodedAudio>> {
+        self.generate_audio(request, true)
+    }
+
+    fn generate_audio(
+        &self,
+        request: &GenerationRequest,
+        single_unit: bool,
+    ) -> Result<Vec<DecodedAudio>> {
         Ok(self
-            .generate_with_usage(request)?
+            .generate_inner(request, single_unit)?
             .into_iter()
             .map(|result| result.audio)
             .collect())
@@ -212,6 +226,14 @@ impl Pipeline {
     pub fn generate_with_usage(
         &self,
         request: &GenerationRequest,
+    ) -> Result<Vec<GeneratedAudioResult>> {
+        self.generate_inner(request, false)
+    }
+
+    fn generate_inner(
+        &self,
+        request: &GenerationRequest,
+        single_unit: bool,
     ) -> Result<Vec<GeneratedAudioResult>> {
         self.ensure_not_cancelled()?;
         let t_stage = std::time::Instant::now();
@@ -224,7 +246,7 @@ impl Pipeline {
         )?;
         record_stage("stage_frontend_build", &t_stage);
         let usage = self.estimate_generation_usage(&materialized.request, &task)?;
-        let audio = self.generate_audio_from_device_task(&task)?;
+        let audio = self.generate_audio_from_device_task(&task, single_unit)?;
 
         if audio.len() != usage.len() {
             return Err(OmniVoiceError::InvalidData(format!(
@@ -663,9 +685,10 @@ impl Pipeline {
     fn generate_audio_from_device_task(
         &self,
         task: &DeviceGenerationTask,
+        single_unit: bool,
     ) -> Result<Vec<DecodedAudio>> {
+        let (short_idx, long_idx) = task.get_indices(self.frontend.frame_rate(), single_unit)?;
         let mut results = vec![None; task.batch_size()];
-        let (short_idx, long_idx) = task.get_indices(self.frontend.frame_rate());
         if !short_idx.is_empty() {
             self.ensure_not_cancelled()?;
             let short_task = task.slice_task(&short_idx);
@@ -763,9 +786,12 @@ impl Pipeline {
         let mut prepared = Vec::with_capacity(task.batch_size());
         for index in 0..task.batch_size() {
             self.ensure_not_cancelled()?;
-            let prompt = self
-                .frontend
-                .prepare_prompt_device(task, index, self.stage0.device())?;
+            let prompt = self.frontend.prepare_prompt_device(
+                task,
+                index,
+                self.stage0.device(),
+                self.stage0.config().llm_config.max_position_embeddings,
+            )?;
             prepared.push(prompt);
         }
         let batch = pack_cfg_batch_device(
@@ -1676,7 +1702,12 @@ mod tests {
         for index in 0..device_task.batch_size() {
             prepared_device.push(
                 frontend
-                    .prepare_prompt_device(&device_task, index, stage0.device())
+                    .prepare_prompt_device(
+                        &device_task,
+                        index,
+                        stage0.device(),
+                        stage0.config().llm_config.max_position_embeddings,
+                    )
                     .unwrap(),
             );
         }

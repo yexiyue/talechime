@@ -319,6 +319,24 @@ impl Backend for NanoBackend {
     fn paragraph_end(&self, segment: &str, remaining: &str) -> bool {
         super::text::paragraph_end(segment, remaining)
     }
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        crate::validate_unit_chars(text, 68)?;
+        if self
+            .tokenizer
+            .as_ref()
+            .ok_or_else(|| BackendError::Initialize("missing Nano tokenizer".into()))?
+            .encode_to_ids(&super::text::normalize(text))
+            .map_err(|e| BackendError::Synthesis(e.to_string()))?
+            .len()
+            > 75
+        {
+            return Err(BackendError::Unsupported(
+                "planned unit exceeds budget".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn next_segment<'a>(
         &'a self,
         request: talechime_core::backend::SegmentationRequest<'a>,

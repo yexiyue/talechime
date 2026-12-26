@@ -88,7 +88,11 @@ impl DeviceGenerationTask {
         &self.target_lens
     }
 
-    pub fn get_indices(&self, frame_rate: usize) -> (Vec<usize>, Vec<usize>) {
+    pub fn get_indices(
+        &self,
+        frame_rate: usize,
+        single_unit: bool,
+    ) -> Result<(Vec<usize>, Vec<usize>)> {
         let threshold =
             (self.generation_config.audio_chunk_threshold * frame_rate as f32).max(1.0) as usize;
         let mut short_idx = Vec::new();
@@ -100,7 +104,20 @@ impl DeviceGenerationTask {
                 long_idx.push(index);
             }
         }
-        (short_idx, long_idx)
+        if single_unit {
+            if self.batch_size() != 1 {
+                return Err(OmniVoiceError::InvalidRequest(
+                    "OmniVoice planned unit requires exactly one text".into(),
+                ));
+            }
+            if let Some(&index) = long_idx.first() {
+                return Err(OmniVoiceError::InvalidRequest(format!(
+                    "OmniVoice planned unit requires {} audio tokens, exceeding the single generation limit of {threshold}",
+                    self.target_lens[index]
+                )));
+            }
+        }
+        Ok((short_idx, long_idx))
     }
 
     pub fn slice_task(&self, indices: &[usize]) -> Self {
@@ -548,6 +565,7 @@ impl Frontend {
         task: &DeviceGenerationTask,
         index: usize,
         device: &Device,
+        context_limit: usize,
     ) -> Result<PreparedPromptDevice> {
         let text = task.texts.get(index).ok_or_else(|| {
             OmniVoiceError::InvalidRequest(format!("missing task item at {index}"))
@@ -613,6 +631,11 @@ impl Frontend {
             .checked_add(target_length)
             .ok_or_else(|| OmniVoiceError::InvalidRequest("prompt length overflow".to_string()))?;
 
+        if total_length > context_limit {
+            return Err(OmniVoiceError::InvalidRequest(format!(
+                "OmniVoice prompt length {total_length} exceeds model context {context_limit}"
+            )));
+        }
         let mut input_ids_data = vec![self.audio_mask_id; self.num_audio_codebook * total_length];
         for codebook in 0..self.num_audio_codebook {
             let row_offset = codebook * total_length;
@@ -844,6 +867,56 @@ mod tests {
     use super::{checked_duration_tokens, validate_generation_config, validate_generation_scalars};
     use crate::contracts::GenerationConfig;
 
+    fn fixture_frontend(fixture: &serde_json::Value) -> super::Frontend {
+        use super::*;
+        Frontend {
+            tokenizer: Tokenizer::from_bytes(serde_json::to_vec(&fixture["tokenizer"]).unwrap())
+                .unwrap(),
+            num_audio_codebook: 8,
+            audio_mask_id: 1024,
+            frame_rate: 25,
+            duration_estimator: RuleDurationEstimator,
+        }
+    }
+
+    #[test]
+    fn planned_unit_rejects_native_chunking_and_full_prompt_overflow() -> crate::error::Result<()> {
+        use super::*;
+        let fixture = serde_json::from_str(include_str!(
+            "../../tests/fixtures/official-conditions.json"
+        ))?;
+        let frontend = fixture_frontend(&fixture);
+        let request = GenerationRequest::new_text_only("你好。再见！").with_duration(30.0);
+        let task = frontend.build_task_with_device_prompts(&request, &[None])?;
+        assert_eq!(task.get_indices(25, true)?, (vec![0], vec![]));
+        assert!(task.slice_task(&[0, 0]).get_indices(25, true).is_err());
+        let prompt = frontend.prepare_prompt_device(&task, 0, &Device::Cpu, 4096)?;
+        assert!(prompt.total_length > task.target_lens[0]);
+        frontend.prepare_prompt_device(&task, 0, &Device::Cpu, prompt.total_length)?;
+        assert!(
+            frontend
+                .prepare_prompt_device(&task, 0, &Device::Cpu, prompt.total_length - 1)
+                .is_err()
+        );
+
+        let long =
+            frontend.build_task_with_device_prompts(&request.with_duration(31.0), &[None])?;
+        assert!(long.get_indices(25, true).is_err());
+        assert_eq!(long.get_indices(25, false)?, (vec![], vec![0]));
+
+        let mut request = GenerationRequest::new_text_only("你好。");
+        request.speeds = vec![Some(0.5)];
+        let reference = DeviceVoiceClonePrompt {
+            ref_audio_tokens: Tensor::zeros((8, 400), candle_core::DType::I64, &Device::Cpu)?,
+            ref_text: "你好。".into(),
+            ref_rms: None,
+        };
+        let slow = frontend.build_task_with_device_prompts(&request, &[Some(reference)])?;
+        assert!(slow.target_lens[0] > 750);
+        assert!(slow.get_indices(25, true).is_err());
+        Ok(())
+    }
+
     #[test]
     fn fixed_official_conditions_and_duration_controls() -> crate::error::Result<()> {
         use super::*;
@@ -852,14 +925,7 @@ mod tests {
             "../../tests/fixtures/official-conditions.json"
         ))
         .unwrap();
-        let frontend = Frontend {
-            tokenizer: Tokenizer::from_bytes(serde_json::to_vec(&fixture["tokenizer"]).unwrap())
-                .unwrap(),
-            num_audio_codebook: 8,
-            audio_mask_id: 1024,
-            frame_rate: 25,
-            duration_estimator: RuleDurationEstimator,
-        };
+        let frontend = fixture_frontend(&fixture);
         let matrix = &fixture["public_corpus"];
         assert_eq!(matrix.as_array().unwrap().len(), 19);
         let mut coverage = std::collections::HashMap::new();

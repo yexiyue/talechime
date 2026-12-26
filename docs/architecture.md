@@ -266,3 +266,7 @@ Kokoro g2pW、CosyVoice3 和 IndexTTS 的运行时资源均通过固定 Hub 成�
 ### HeyGen 云语音边界
 
 `talechime-cloud-tts::heygen` 与 `fish` 并列，直接提供显式模型、音色查询和有界原始字节流，不接入 Registry、本地音色库、CLI/worker 或播放器。请求 PCM16/MP3 格式，校验服务端格式头；HTTP 正常结束只代表传输结束，不是内容或播放完成。调用方持有响应，取消/drop 释放本地资源，不保证撤销计费。字段与使用边界见 [cloud crate](../crates/talechime-cloud-tts/README.md#heygen-provider)。
+
+## 宿主已规划的合成单元
+
+Rust SDK 的 `Engine::synthesize_unit_with_options` 适合已有独立原文范围、声音、风格的调用方。每次尝试完整提交这一单元，保留资源归属、回读、取消、帧上限和结束状态校验。后端通过 `Backend::validate_unit` 显式支持，默认拒绝。单元非空且不超过 1024 字节，Qwen、VoxCPM 限 100 字，Nano 限 68 字并校验规范化后的 75 token。Kokoro、MOSS Realtime 和 OmniVoice 限 80 字，IndexTTS 和 CosyVoice3 限 72 字。规范化后仍校验模型各自的容量。初次合成和回读重试均调用 `Backend::stream_unit`，普通入口可继续拆分。超限由调用方重新规划或报告失败。传入不合适的内容仍会发生模型级错误，消费方只应在流正常完成后提交结果。普通合成与播放仍走原分段器。JSON Lines 不新增命令。

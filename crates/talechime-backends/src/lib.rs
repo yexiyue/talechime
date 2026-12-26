@@ -63,3 +63,24 @@ pub use resource_state::ResourceStatus;
 pub const QWEN_ASR_MANIFEST: &str = include_str!("asr/qwen06.json");
 
 pub use resources::ResourcePlan;
+
+#[cfg(any(
+    feature = "qwen",
+    feature = "voxcpm",
+    feature = "cosyvoice3",
+    feature = "indextts",
+    feature = "omnivoice",
+    feature = "kokoro",
+    feature = "moss"
+))]
+fn validate_unit_chars(
+    text: &str,
+    limit: usize,
+) -> Result<(), talechime_core::backend::BackendError> {
+    if !(1..=limit).contains(&text.trim().chars().count()) {
+        return Err(talechime_core::backend::BackendError::Unsupported(format!(
+            "planned unit must contain 1 to {limit} characters"
+        )));
+    }
+    Ok(())
+}

@@ -25,9 +25,23 @@ struct Fixture {
     calls: RefCell<Vec<Call>>,
     estimates: RefCell<Vec<(String, String, f64)>>,
     missing_end: Cell<bool>,
+    planned_attempts: Cell<usize>,
     seconds: Cell<usize>,
 }
 impl Backend for Fixture {
+    fn stream_unit<'a>(
+        &'a self,
+        request: talechime_core::backend::SegmentRequest<'a>,
+    ) -> Streaming<'a> {
+        self.planned_attempts.set(self.planned_attempts.get() + 1);
+        self.stream(request)
+    }
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        if text.len() > 100 {
+            return Err(BackendError::Unsupported("too long".into()));
+        }
+        Ok(())
+    }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             backend: "fixture".into(),
@@ -395,4 +409,121 @@ async fn explicit_segmentation_request_is_stable_without_prior_voice_selection()
         (first.text, first.start, first.end),
         (second.text, second.start, second.end)
     );
+}
+
+#[tokio::test]
+async fn quick_review_keeps_substitutions_suspect_and_reviews_omissions() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let backend = Rc::new(Fixture::default());
+            let reviewer = Rc::new(Asr {
+                family: "b",
+                answers: RefCell::new(vec!["阳光。"].into()),
+            });
+            let pair = Verifier::new(
+                Rc::new(Asr {
+                    family: "a",
+                    answers: RefCell::new(
+                        vec!["春风吹过森林。", "阳光。", "阳光照亮河面。"].into(),
+                    ),
+                }),
+                reviewer.clone(),
+            )
+            .unwrap()
+            .review_insertions_and_deletions();
+            let mut stream = SynthesisStream::start_with_options(
+                backend.clone(),
+                "春风吹过树林。阳光照亮河面。",
+                "a",
+                None,
+                Some(Rc::new(pair)),
+                SynthesisOptions {
+                    verification: VerificationOptions {
+                        policy: VerificationPolicy::Gate {
+                            max_retries: 1,
+                            strict_suspect: false,
+                        },
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            drain(&mut stream).await.unwrap();
+            let calls = backend.calls.borrow();
+            assert_eq!(calls.len(), 3);
+            assert_eq!(calls[1].text, calls[2].text);
+            assert!(reviewer.answers.borrow().is_empty());
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn planned_unit_skips_splitter_and_checks_budget_before_streaming() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let backend = Rc::new(Fixture::default());
+            let text = "春风吹过树林。阳光照亮河面。";
+            let start = |t: &str| {
+                SynthesisStream::start_unit_with_options(
+                    backend.clone(),
+                    t,
+                    "a",
+                    None,
+                    None,
+                    Default::default(),
+                )
+            };
+            assert!(start(&"字".repeat(50)).is_err());
+            let mut stream = start(text).unwrap();
+            while let Some(item) = stream.recv().await {
+                item.unwrap();
+            }
+            assert_eq!(stream.state(), SynthesisState::Completed);
+            assert!(backend.estimates.borrow().is_empty());
+            assert_eq!(backend.planned_attempts.get(), 1);
+            assert_eq!(backend.calls.borrow().len(), 1);
+            assert_eq!(backend.calls.borrow()[0].text, text);
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn verified_unit_retries_against_same_unsplit_speech_copy() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let backend = Rc::new(Fixture::default());
+            let original = "春风吹过树林。阳光照亮河面。";
+            let mut stream = SynthesisStream::start_unit_with_options(
+                backend.clone(),
+                "  春风吹过树林。\u{200b}阳光照亮河面。\n".to_owned(),
+                "a",
+                None,
+                Some(verifier(vec!["春风。", original], vec!["春风。"])),
+                SynthesisOptions {
+                    verification: VerificationOptions {
+                        policy: VerificationPolicy::Gate {
+                            max_retries: 1,
+                            strict_suspect: false,
+                        },
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            while let Some(item) = stream.recv().await {
+                item.unwrap();
+            }
+            assert_eq!(backend.planned_attempts.get(), 2);
+            assert!(
+                backend
+                    .calls
+                    .borrow()
+                    .iter()
+                    .all(|call| call.text == original)
+            );
+            assert!(backend.estimates.borrow().is_empty());
+        })
+        .await;
 }

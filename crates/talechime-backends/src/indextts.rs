@@ -5,7 +5,7 @@ pub mod resources;
 mod runtime;
 
 use std::path::{Path, PathBuf};
-use talechime_core::backend::{Backend, BackendError, Streaming};
+use talechime_core::backend::{Backend, BackendError, SegmentRequest, Streaming};
 use talechime_protocol::{Capabilities, Device};
 use tokio::sync::{mpsc, oneshot};
 
@@ -27,10 +27,7 @@ pub fn capabilities(root: &Path) -> anyhow::Result<Capabilities> {
         backend: "indextts".into(),
         model: Some(MODEL.into()),
         model_name: "IndexTTS 2.5 (experimental)".into(),
-        default_voice: voices
-            .first()
-            .map(|voice| voice.id.clone())
-            .unwrap_or_default(),
+        default_voice: String::new(),
         voice_names: voices
             .iter()
             .map(|voice| (voice.id.clone(), voice.name.clone()))
@@ -139,8 +136,26 @@ impl Backend for IndexBackend {
         self.caps.replace(caps);
         Ok(())
     }
-    fn stream<'a>(&'a self, request: talechime_core::backend::SegmentRequest<'a>) -> Streaming<'a> {
+
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        crate::validate_unit_chars(text, 72)
+    }
+
+    fn stream<'a>(&'a self, request: SegmentRequest<'a>) -> Streaming<'a> {
+        self.enqueue(request, false)
+    }
+
+    fn stream_unit<'a>(&'a self, request: SegmentRequest<'a>) -> Streaming<'a> {
+        self.enqueue(request, true)
+    }
+}
+
+impl IndexBackend {
+    fn enqueue<'a>(&'a self, request: SegmentRequest<'a>, planned_unit: bool) -> Streaming<'a> {
         Box::pin(async move {
+            if planned_unit {
+                self.validate_unit(request.text)?;
+            }
             let caps = self.capabilities();
             request.reject_unsupported(caps.style)?;
             let resolved = params::resolve(request.params, request.style, request.seed)?;
@@ -166,6 +181,7 @@ impl Backend for IndexBackend {
                     #[cfg(feature = "performance-tools")]
                     perf: crate::performance::OwnerContext::capture(),
                     text: request.text.into(),
+                    planned_unit,
                     voice: request.voice.into(),
                     resolved,
                     audio,
@@ -225,6 +241,7 @@ mod tests {
         );
         backend.refresh_reference_voices().unwrap();
         assert_eq!(backend.capabilities().voices, ["custom:offline"]);
+        assert!(backend.capabilities().default_voice.is_empty());
         assert!(!super::directory(root.path()).exists());
         assert_eq!(
             super::capabilities(root.path()).unwrap().voices,
@@ -235,9 +252,67 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn planned_unit_preserves_text_and_rejects_overflow_before_enqueue() -> anyhow::Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        let mut caps = capabilities(root.path())?;
+        caps.voices = vec!["custom:reader".into()];
+        let (tx, mut jobs) = mpsc::channel(1);
+        let backend = IndexBackend {
+            requests: Some(tx),
+            thread: None,
+            caps: std::cell::RefCell::new(caps),
+            root: root.path().into(),
+        };
+        let params = talechime_core::params::GenerationParams::new();
+        let text = format!("  {}  ", "甲。乙！".repeat(18));
+        let request = || SegmentRequest {
+            text: &text,
+            voice: "custom:reader",
+            style: None,
+            seed: 42,
+            params: &params,
+        };
+        assert!(backend.validate_unit("  ").is_err());
+        let _audio = backend.stream_unit(request()).await?;
+        let job = jobs.try_recv()?;
+        assert!(job.planned_unit);
+        assert_eq!(job.text, text);
+        assert_eq!(job.voice, "custom:reader");
+        let long = "字".repeat(73);
+        assert!(
+            backend
+                .stream_unit(SegmentRequest {
+                    text: &long,
+                    ..request()
+                })
+                .await
+                .is_err()
+        );
+        assert!(
+            backend
+                .stream_unit(SegmentRequest {
+                    voice: "",
+                    ..request()
+                })
+                .await
+                .is_err()
+        );
+        assert!(jobs.try_recv().is_err());
+        let _audio = backend
+            .stream(SegmentRequest {
+                text: &long,
+                ..request()
+            })
+            .await?;
+        assert!(!jobs.try_recv()?.planned_unit);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn emotion_controls_are_request_local_and_invalid_requests_never_enqueue()
     -> anyhow::Result<()> {
-        use talechime_core::{backend::SegmentRequest, params::GenerationParams};
+        use talechime_core::params::GenerationParams;
         let root = tempfile::tempdir()?;
         let mut caps = capabilities(root.path())?;
         caps.voices = vec!["custom:reader".into(), "custom:emotion".into()];

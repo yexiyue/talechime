@@ -5,6 +5,7 @@ mod lifecycle_tests;
 pub mod params;
 pub mod resources;
 mod runtime;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use talechime_core::backend::{Backend, BackendError, Segmentation, Streaming};
 use talechime_protocol::{Capabilities, Device};
@@ -89,7 +90,9 @@ pub fn available_devices() -> Vec<Device> {
 pub struct CandleBackend {
     requests: Option<mpsc::Sender<runtime::Request>>,
     thread: Option<std::thread::JoinHandle<()>>,
-    caps: Capabilities,
+    caps: RefCell<Capabilities>,
+    root: PathBuf,
+    mode: Mode,
     cache_identity: String,
 }
 impl CandleBackend {
@@ -134,6 +137,7 @@ impl CandleBackend {
         );
         let (requests, jobs) = mpsc::channel(1);
         let (ready, loaded) = oneshot::channel();
+        let voice_root = root.clone();
         let thread = std::thread::Builder::new()
             .name("moss-candle-inference".into())
             .spawn(move || runtime::run(root, mode, files, device, jobs, ready))
@@ -141,7 +145,9 @@ impl CandleBackend {
         let backend = Self {
             requests: Some(requests),
             thread: Some(thread),
-            caps,
+            caps: RefCell::new(caps),
+            root: voice_root,
+            mode,
             cache_identity,
         };
         loaded
@@ -163,13 +169,19 @@ impl Backend for CandleBackend {
         Some(self.cache_identity.clone())
     }
     fn capabilities(&self) -> Capabilities {
-        self.caps.clone()
+        self.caps.borrow().clone()
+    }
+    fn refresh_reference_voices(&self) -> Result<(), BackendError> {
+        let updated = capabilities(&self.root, self.mode)
+            .map_err(|error| BackendError::Unsupported(error.to_string()))?;
+        self.caps.replace(updated);
+        Ok(())
     }
     fn stream<'a>(&'a self, request: talechime_core::backend::SegmentRequest<'a>) -> Streaming<'a> {
         Box::pin(async move {
-            request.reject_unsupported(self.caps.style)?;
+            request.reject_unsupported(self.caps.borrow().style)?;
             let (text, voice) = (request.text, request.voice);
-            if text.trim().is_empty() || !self.caps.voices.iter().any(|id| id == voice) {
+            if text.trim().is_empty() || !self.caps.borrow().voices.iter().any(|id| id == voice) {
                 return Err(BackendError::Unsupported(
                     "unknown MOSS voice or empty text".into(),
                 ));
@@ -194,6 +206,10 @@ impl Backend for CandleBackend {
             Ok(receiver)
         })
     }
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        crate::validate_unit_chars(text, 80)
+    }
+
     fn next_segment<'a>(
         &'a self,
         request: talechime_core::backend::SegmentationRequest<'a>,
@@ -209,6 +225,41 @@ impl Backend for CandleBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn realtime_accepts_new_references_without_reloading_weights() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let mode = Mode::Realtime;
+        let backend = CandleBackend {
+            requests: None,
+            thread: None,
+            caps: RefCell::new(capabilities(root.path(), mode)?),
+            root: root.path().into(),
+            mode,
+            cache_identity: "fixture".into(),
+        };
+        let wav = root.path().join("reference.wav");
+        std::fs::write(&wav, b"metadata fixture")?;
+        voice_store(&mode.data_directory(root.path()), mode)?.import(
+            "custom:added",
+            "Added",
+            &wav,
+            "你好。",
+            None,
+        )?;
+        assert_eq!(backend.capabilities().voices, ["narrator"]);
+        backend.refresh_reference_voices()?;
+        assert!(
+            backend
+                .capabilities()
+                .voices
+                .iter()
+                .any(|v| v == "custom:added")
+        );
+        assert_eq!(backend.capabilities().default_voice, "narrator");
+        assert!(backend.validate_unit(&"字".repeat(80)).is_ok());
+        assert!(backend.validate_unit(&"字".repeat(81)).is_err());
+        Ok(())
+    }
     #[test]
     fn realtime_exposes_no_local_controls_or_cpu_device() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;

@@ -166,6 +166,8 @@ impl ResolvedModel {
         };
         if options.device == Device::Auto
             && cached.is_none()
+            // Clone-only models cannot supply a calibration speaker implicitly.
+            && !voice.is_empty()
             && available.contains(&Device::Cpu)
             && options.calibrate
             && self.adapter.calibrates()

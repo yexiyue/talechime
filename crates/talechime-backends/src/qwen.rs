@@ -123,7 +123,7 @@ pub fn capabilities_at(
             caps.voice_names.insert(voice.id.clone(), voice.name);
             caps.voices.push(voice.id);
         }
-        caps.default_voice = caps.voices.first().cloned().unwrap_or_default();
+        // Base has no built-in speaker. Installed clones are never implicit defaults.
     }
     Ok(caps)
 }
@@ -301,6 +301,10 @@ impl Backend for QwenBackend {
             Ok(receiver)
         })
     }
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        crate::validate_unit_chars(text, 100)
+    }
+
     fn next_segment<'a>(
         &'a self,
         request: talechime_core::backend::SegmentationRequest<'a>,
@@ -456,10 +460,9 @@ mod tests {
                 .unwrap()
                 .import("custom:test", "Test", &reference, "准确参考转写", None)
                 .unwrap();
-            assert_eq!(
-                capabilities_at(&directory, model).unwrap().voices,
-                ["custom:test"]
-            );
+            let installed = capabilities_at(&directory, model).unwrap();
+            assert_eq!(installed.voices, ["custom:test"]);
+            assert!(installed.default_voice.is_empty());
         }
         assert_eq!(models::Model::parse(None).unwrap(), models::Model::Custom06);
     }

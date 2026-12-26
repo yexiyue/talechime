@@ -3,8 +3,11 @@ pub mod design;
 pub mod params;
 pub mod resources;
 mod runtime;
-use std::path::{Path, PathBuf};
-use talechime_core::backend::{Backend, BackendError, Segmentation, Streaming};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+};
+use talechime_core::backend::{Backend, BackendError, SegmentRequest, Segmentation, Streaming};
 use talechime_protocol::{Capabilities, Device, StyleOption, StyleSpec, StyleTagGroup};
 use tokio::sync::{mpsc, oneshot};
 pub const MODEL: &str = "0.6b";
@@ -181,7 +184,8 @@ pub fn available_devices() -> Vec<Device> {
 pub struct OmniBackend {
     requests: Option<mpsc::Sender<runtime::Request>>,
     thread: Option<std::thread::JoinHandle<()>>,
-    caps: Capabilities,
+    caps: RefCell<Capabilities>,
+    directory: PathBuf,
     cache_identity: String,
 }
 impl OmniBackend {
@@ -204,6 +208,7 @@ impl OmniBackend {
         );
         let (requests, jobs) = mpsc::channel(1);
         let (ready, loaded) = oneshot::channel();
+        let voice_directory = directory.clone();
         let thread = std::thread::Builder::new()
             .name("omnivoice-inference".into())
             .spawn(move || runtime::run(directory, source, device, jobs, ready))
@@ -212,13 +217,42 @@ impl OmniBackend {
         let backend = Self {
             requests: Some(requests),
             thread: Some(thread),
-            caps,
+            caps: RefCell::new(caps),
+            directory: voice_directory,
             cache_identity,
         };
         loaded
             .await
             .map_err(|_| BackendError::Initialize("Omni inference thread exited".into()))??;
         Ok(backend)
+    }
+
+    fn dispatch<'a>(&'a self, request: SegmentRequest<'a>, single_unit: bool) -> Streaming<'a> {
+        Box::pin(async move {
+            if single_unit {
+                self.validate_unit(request.text)?;
+            }
+            {
+                let caps = self.caps.borrow();
+                request.reject_unsupported(caps.style)?;
+                if !caps.voices.iter().any(|id| id == request.voice)
+                    || request.text.trim().is_empty()
+                {
+                    return Err(BackendError::Unsupported(
+                        "unknown Omni voice or empty text".into(),
+                    ));
+                }
+            }
+            let (audio, receiver) = mpsc::channel(1);
+            let job = runtime::Request::new(request, audio, single_unit)?;
+            self.requests
+                .as_ref()
+                .expect("live inference thread")
+                .send(job)
+                .await
+                .map_err(|_| BackendError::Synthesis("Omni inference thread exited".into()))?;
+            Ok(receiver)
+        })
     }
 }
 impl Drop for OmniBackend {
@@ -234,37 +268,22 @@ impl Backend for OmniBackend {
         Some(self.cache_identity.clone())
     }
     fn capabilities(&self) -> Capabilities {
-        self.caps.clone()
+        self.caps.borrow().clone()
     }
-    fn stream<'a>(&'a self, request: talechime_core::backend::SegmentRequest<'a>) -> Streaming<'a> {
-        Box::pin(async move {
-            request.reject_unsupported(self.caps.style)?;
-            let (text, voice) = (request.text, request.voice);
-            if !self.caps.voices.iter().any(|id| id == voice) || text.trim().is_empty() {
-                return Err(BackendError::Unsupported(
-                    "unknown Omni voice or empty text".into(),
-                ));
-            }
-            let resolved = params::resolve(request.params)?;
-            let (audio, receiver) = mpsc::channel(1);
-            self.requests
-                .as_ref()
-                .expect("live inference thread")
-                .send(runtime::Request::new(
-                    text,
-                    voice,
-                    audio,
-                    request.seed,
-                    resolved,
-                    request
-                        .style
-                        .filter(|value| !value.trim().is_empty())
-                        .map(str::to_owned),
-                ))
-                .await
-                .map_err(|_| BackendError::Synthesis("Omni inference thread exited".into()))?;
-            Ok(receiver)
-        })
+    fn refresh_reference_voices(&self) -> Result<(), BackendError> {
+        let updated = capabilities(&self.directory)
+            .map_err(|error| BackendError::Unsupported(error.to_string()))?;
+        *self.caps.borrow_mut() = updated;
+        Ok(())
+    }
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        crate::validate_unit_chars(text, 80)
+    }
+    fn stream<'a>(&'a self, request: SegmentRequest<'a>) -> Streaming<'a> {
+        self.dispatch(request, false)
+    }
+    fn stream_unit<'a>(&'a self, request: SegmentRequest<'a>) -> Streaming<'a> {
+        self.dispatch(request, true)
     }
     fn next_segment<'a>(
         &'a self,

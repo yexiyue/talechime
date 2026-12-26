@@ -1,6 +1,20 @@
 //! Serial synthesis, duration learning and boundary processing ahead of playback.
 use super::*;
 use tracing::Instrument;
+impl PlanInput {
+    fn stream<'a>(
+        &self,
+        backend: &'a dyn Backend,
+        request: crate::backend::SegmentRequest<'a>,
+    ) -> crate::backend::Streaming<'a> {
+        if self.single_unit {
+            backend.stream_unit(request)
+        } else {
+            backend.stream(request)
+        }
+    }
+}
+
 pub(super) enum Item {
     Verification(crate::verification::VerificationReport),
     Start(TextRange),
@@ -72,14 +86,24 @@ pub(super) fn spawn(
                 while at < assigned.end {
                     // The backend sees only this assignment: it cannot merge across voices.
                     let remaining = &source_text[at..assigned.end];
-                    let Some(mut segment) = backend
-                        .next_segment(crate::backend::SegmentationRequest {
-                            text: remaining,
-                            voice: span.voice(),
-                            duration: &duration,
+                    let next = if input.single_unit {
+                        Some(crate::text::TextSegment {
+                            text: crate::text::sanitize_for_speech(remaining)
+                                .trim()
+                                .to_owned(),
+                            start: 0,
+                            end: remaining.len(),
                         })
-                        .await?
-                    else {
+                    } else {
+                        backend
+                            .next_segment(crate::backend::SegmentationRequest {
+                                text: remaining,
+                                voice: span.voice(),
+                                duration: &duration,
+                            })
+                            .await?
+                    };
+                    let Some(mut segment) = next else {
                         send_skipped(&tx, source_text, at, assigned.end).await?;
                         break;
                     };
@@ -111,14 +135,17 @@ pub(super) fn spawn(
                     {
                         let seed = input.seed.resolve(call, 0);
                         call += 1;
-                        backend
-                            .stream(crate::backend::SegmentRequest {
-                                text: &segment.text,
-                                voice: span.voice(),
-                                style: span.style(),
-                                seed,
-                                params: &input.params,
-                            })
+                        input
+                            .stream(
+                                backend.as_ref(),
+                                crate::backend::SegmentRequest {
+                                    text: &segment.text,
+                                    voice: span.voice(),
+                                    style: span.style(),
+                                    seed,
+                                    params: &input.params,
+                                },
+                            )
                             .await?
                     } else {
                         verified_audio(backend, input, &segment, &span, &mut call, &tx).await?
@@ -212,14 +239,17 @@ async fn verified_audio(
     let pcm = loop {
         // Retries resolve a fresh seed so gated resynthesis can escape a
         // sampling-induced misreading instead of repeating it verbatim.
-        let stream = backend
-            .stream(crate::backend::SegmentRequest {
-                text: &segment.text,
-                voice: span.voice(),
-                style: span.style(),
-                seed: input.seed.resolve(*call, attempt),
-                params: &input.params,
-            })
+        let stream = input
+            .stream(
+                backend.as_ref(),
+                crate::backend::SegmentRequest {
+                    text: &segment.text,
+                    voice: span.voice(),
+                    style: span.style(),
+                    seed: input.seed.resolve(*call, attempt),
+                    params: &input.params,
+                },
+            )
             .await?;
         let pcm = collect_segment(stream, options).await?;
         let report = verifier

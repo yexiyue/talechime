@@ -132,6 +132,34 @@ impl SynthesisStream {
         verifier: Option<Rc<crate::verification::Verifier>>,
         options: SynthesisOptions,
     ) -> Result<Self, SessionError> {
+        Self::start_inner(backend, text.into(), voice, style, verifier, options, false)
+    }
+    /// Synthesize an indivisible host-planned unit. Unsupported backends reject it.
+    pub fn start_unit_with_options(
+        backend: Rc<dyn Backend>,
+        text: impl Into<Arc<str>>,
+        voice: &str,
+        style: Option<String>,
+        verifier: Option<Rc<crate::verification::Verifier>>,
+        options: SynthesisOptions,
+    ) -> Result<Self, SessionError> {
+        let text = text.into();
+        if text.trim().is_empty() || text.len() > 1024 {
+            return Err(SessionError::Invalid("invalid planned unit".into()));
+        }
+        backend.validate_unit(&text)?;
+        Self::start_inner(backend, text, voice, style, verifier, options, true)
+    }
+
+    fn start_inner(
+        backend: Rc<dyn Backend>,
+        text: Arc<str>,
+        voice: &str,
+        style: Option<String>,
+        verifier: Option<Rc<crate::verification::Verifier>>,
+        options: SynthesisOptions,
+        single_unit: bool,
+    ) -> Result<Self, SessionError> {
         let verification = options.verification;
         crate::verification::validate_options(&verification)?;
         if verification.policy != crate::verification::VerificationPolicy::Off && verifier.is_none()
@@ -152,7 +180,6 @@ impl SynthesisStream {
         let work = verifier
             .as_ref()
             .map_or_else(Arc::default, |verifier| verifier.work());
-        let text = text.into();
         let voices = VoiceSnapshot::new(
             &caps.backend,
             caps.model.as_deref(),
@@ -171,6 +198,7 @@ impl SynthesisStream {
         let plan =
             SpeechPlan::single_voice(source, voices, PlaybackPolicy::Streaming, voice, style)?;
         let mut input = PlanInput::new(plan, 0);
+        input.single_unit = single_unit;
         input.verifier = verifier;
         input.verification = verification;
 

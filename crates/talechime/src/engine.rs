@@ -413,12 +413,43 @@ impl Engine {
         style: Option<String>,
         options: crate::SynthesisOptions,
     ) -> Result<PcmStream, EngineError> {
+        self.start_synthesis(text.into(), voice, style, options, false)
+            .await
+    }
+    /// Submit a bounded unit without applying the backend splitter again.
+    /// Qwen and VoxCPM accept up to 100 characters. Nano accepts up to
+    /// 68 characters and 75 normalized tokens. Kokoro, OmniVoice and MOSS Realtime
+    /// accept up to 80 characters, IndexTTS and CosyVoice3 up to 72. Native
+    /// token, phoneme and duration limits still apply. Other backends reject this call.
+    pub async fn synthesize_unit_with_options(
+        &self,
+        text: impl Into<Arc<str>>,
+        voice: &str,
+        style: Option<String>,
+        options: crate::SynthesisOptions,
+    ) -> Result<PcmStream, EngineError> {
+        self.start_synthesis(text.into(), voice, style, options, true)
+            .await
+    }
+
+    async fn start_synthesis(
+        &self,
+        text: Arc<str>,
+        voice: &str,
+        style: Option<String>,
+        options: crate::SynthesisOptions,
+        single_unit: bool,
+    ) -> Result<PcmStream, EngineError> {
         self.available()?;
         let voice = self.resolve_voice(voice).await?;
         self.available()?;
-        let text: Arc<str> = text.into();
         let chars = text.chars().count();
-        let stream = SynthesisStream::start_with_options(
+        let start = if single_unit {
+            SynthesisStream::start_unit_with_options
+        } else {
+            SynthesisStream::start_with_options
+        };
+        let stream = start(
             self.backend()?,
             text,
             &voice,

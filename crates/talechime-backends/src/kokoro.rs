@@ -170,6 +170,10 @@ impl Backend for KokoroBackend {
             Ok(receiver)
         })
     }
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        crate::validate_unit_chars(text, 80)
+    }
+
     fn next_segment<'a>(
         &'a self,
         request: talechime_core::backend::SegmentationRequest<'a>,

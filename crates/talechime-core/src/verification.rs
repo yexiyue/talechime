@@ -132,6 +132,7 @@ pub struct Verifier {
     reviewer: Rc<dyn Recognizer>,
     cache: Rc<RefCell<VecDeque<(String, VerificationReport)>>>,
     cache_capacity: usize,
+    review_edits_only: bool,
     normalization: Rc<normalization::Normalizer>,
     work: Arc<RequestCompletions>,
 }
@@ -166,10 +167,19 @@ impl Verifier {
             reviewer,
             cache: Default::default(),
             cache_capacity: 32,
+            review_edits_only: false,
             normalization: Rc::new(normalization::Normalizer::new()?),
             work: Default::default(),
         })
     }
+    /// Skip the expensive second pass for substitutions alone. They always
+    /// remain suspect and can never justify regenerating a segment.
+    pub fn review_insertions_and_deletions(mut self) -> Self {
+        self.review_edits_only = true;
+        self.cache.borrow_mut().clear();
+        self
+    }
+
     /// Bound volatile evidence reuse to 0..=256 entries. Audio is never cached here.
     pub fn with_cache_capacity(mut self, capacity: usize) -> Result<Self, VerificationError> {
         if capacity > 256 {
@@ -195,6 +205,7 @@ impl Verifier {
             reviewer: self.reviewer.clone(),
             cache: self.cache.clone(),
             cache_capacity: self.cache_capacity,
+            review_edits_only: self.review_edits_only,
             normalization: self.normalization.clone(),
             work: Default::default(),
         })
@@ -268,6 +279,13 @@ impl Verifier {
             VerificationVerdict::Unverified
         } else if evidence[0].differences.is_empty() {
             VerificationVerdict::Passed
+        } else if self.review_edits_only
+            && evidence[0]
+                .differences
+                .iter()
+                .all(|d| d.kind == DifferenceKind::Substitution)
+        {
+            VerificationVerdict::Suspect
         } else {
             evidence.push(
                 self.evidence(&*self.reviewer, audio, &request, options)

@@ -12,6 +12,7 @@ pub(super) struct Request {
     #[cfg(feature = "performance-tools")]
     pub(crate) perf: crate::performance::OwnerContext,
     pub text: String,
+    pub planned_unit: bool,
     pub voice: String,
     pub seed: u64,
     pub instruction: Option<String>,
@@ -172,12 +173,17 @@ pub(super) fn run(
                 Mode::ZeroShot
             };
             let model_text = mode_text(&request.text, mode);
-            let texts = text_frontend.prepare(
-                &model_text,
-                request.text_frontend,
-                |text| pipeline.text_token_count(text),
-                &|| request.audio.is_closed(),
-            )?;
+            let cancelled = || request.audio.is_closed();
+            let texts = if request.planned_unit {
+                vec![text_frontend.prepare_unit(&model_text, request.text_frontend, &cancelled)?]
+            } else {
+                text_frontend.prepare(
+                    &model_text,
+                    request.text_frontend,
+                    |text| pipeline.text_token_count(text),
+                    &cancelled,
+                )?
+            };
             anyhow::ensure!(
                 !texts.is_empty(),
                 "CosyVoice3 text contains only punctuation"
@@ -196,7 +202,13 @@ pub(super) fn run(
                 let delivery = deliver_segment(
                     &request.audio,
                     || Ok(session.next_pcm()?),
-                    index + 1 == texts.len(),
+                    if request.planned_unit {
+                        Delivery::Unit
+                    } else if index + 1 == texts.len() {
+                        Delivery::Final
+                    } else {
+                        Delivery::Intermediate
+                    },
                 );
                 #[cfg(feature = "performance-tools")]
                 let delivery = tracing::Instrument::instrument(delivery, request.perf.span());
@@ -223,13 +235,22 @@ fn mode_text(text: &str, mode: Mode) -> String {
     }
 }
 
+enum Delivery {
+    Intermediate,
+    Final,
+    Unit,
+}
+
 /// Reserve a slot before inference. A dropped consumer cancels between blocks;
 /// exhaustion or a token budget limit never publishes successful End.
 async fn deliver_segment(
     audio: &mpsc::Sender<Result<AudioChunk, BackendError>>,
     mut next: impl FnMut() -> anyhow::Result<Option<talechime_cosyvoice3::StreamChunk>>,
-    final_segment: bool,
+    delivery: Delivery,
 ) -> anyhow::Result<()> {
+    // A speech-token overflow is only reported on the final block. Retain at
+    // most one unit (bounded by the decoder's flow capacity) until it succeeds.
+    let mut pending = Vec::new();
     loop {
         #[cfg(feature = "performance-tools")]
         let waiting = std::time::Instant::now();
@@ -262,11 +283,24 @@ async fn deliver_segment(
         pcm.duration_ms()?;
         #[cfg(feature = "performance-tools")]
         tracing::debug!(target:"talechime_perf",event="owner_pcm_ready");
-        permit.send(Ok(AudioChunk::Pcm(pcm)));
+        if matches!(delivery, Delivery::Unit) {
+            pending.push(pcm);
+            if !chunk.final_chunk {
+                continue;
+            }
+            drop(permit);
+            for block in pending.drain(..) {
+                if audio.send(Ok(AudioChunk::Pcm(block))).await.is_err() {
+                    return Ok(());
+                }
+            }
+        } else {
+            permit.send(Ok(AudioChunk::Pcm(pcm)));
+        }
         #[cfg(feature = "performance-tools")]
         tracing::debug!(target:"talechime_perf",event="adapter_channel_enqueue");
         if chunk.final_chunk {
-            if final_segment {
+            if !matches!(delivery, Delivery::Intermediate) {
                 let _ = audio.send(Ok(AudioChunk::End)).await;
             }
             return Ok(());
@@ -279,7 +313,7 @@ async fn deliver(
     audio: &mpsc::Sender<Result<AudioChunk, BackendError>>,
     next: impl FnMut() -> anyhow::Result<Option<talechime_cosyvoice3::StreamChunk>>,
 ) -> anyhow::Result<()> {
-    deliver_segment(audio, next, true).await
+    deliver_segment(audio, next, Delivery::Final).await
 }
 
 #[cfg(test)]
@@ -401,6 +435,60 @@ mod tests {
         producer.await.unwrap();
         assert!(matches!(rx.recv().await, Some(Ok(AudioChunk::End))));
     }
+    #[tokio::test]
+    async fn late_unit_failure_discards_earlier_pcm() {
+        for mode in 0..3 {
+            let (tx, mut rx) = mpsc::channel(3);
+            let mut first = Some(chunk(false));
+            let result = deliver_segment(
+                &tx,
+                || {
+                    if let Some(block) = first.take() {
+                        return Ok(Some(block));
+                    }
+                    match mode {
+                        0 => {
+                            let mut block = chunk(true);
+                            block.hit_token_limit = true;
+                            Ok(Some(block))
+                        }
+                        1 => Ok(None),
+                        _ => anyhow::bail!("flow capacity exceeded"),
+                    }
+                },
+                Delivery::Unit,
+            )
+            .await;
+            assert!(result.is_err());
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn unit_releases_complete_blocks_in_order_then_ends() {
+        let (tx, mut rx) = mpsc::channel(3);
+        let mut first = chunk(false);
+        first.samples[0] = 0.5;
+        let mut blocks = [first, chunk(true)].into_iter();
+        deliver_segment(
+            &tx,
+            || {
+                assert!(rx.try_recv().is_err());
+                Ok(blocks.next())
+            },
+            Delivery::Unit,
+        )
+        .await
+        .unwrap();
+        for expected in [0.5, 0.1] {
+            let Ok(AudioChunk::Pcm(pcm)) = rx.try_recv().unwrap() else {
+                panic!("expected PCM");
+            };
+            assert_eq!(pcm.samples[0], expected);
+        }
+        assert!(matches!(rx.try_recv(), Ok(Ok(AudioChunk::End))));
+    }
+
     #[tokio::test]
     async fn limits_disconnects_and_inference_errors_never_emit_success() {
         for mode in 0..3 {

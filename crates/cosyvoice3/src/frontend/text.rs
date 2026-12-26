@@ -31,11 +31,42 @@ impl TextFrontend {
         tokenize: impl Fn(&str) -> Result<usize>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<String>> {
+        let Some((text, chinese)) = self.normalize(text, enabled, cancelled)? else {
+            return Ok(vec![text.to_owned()]);
+        };
+        let groups = split_paragraph(&text, chinese, tokenize)?;
+        Ok(groups
+            .into_iter()
+            .filter(|text| !punctuation_only(text))
+            .collect())
+    }
+
+    /// Use the same WeText and control-token policy without paragraph grouping.
+    /// The 80/60/20 thresholds guide grouping, not model capacity.
+    pub fn prepare_unit(
+        &self,
+        text: &str,
+        enabled: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<String> {
+        match self.normalize(text, enabled, cancelled)? {
+            Some((text, chinese)) => finish_unit(text, chinese),
+            None => Ok(text.to_owned()),
+        }
+    }
+
+    // None means the model requires the original input verbatim.
+    fn normalize(
+        &self,
+        text: &str,
+        enabled: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<(String, bool)>> {
         if cancelled() {
             candle_core::bail!("CosyVoice text processing cancelled");
         }
         if !enabled || text.is_empty() || (text.contains("<|") && text.contains("|>")) {
-            return Ok(vec![text.to_owned()]);
+            return Ok(None);
         }
         let chinese = text
             .chars()
@@ -83,18 +114,38 @@ impl TextFrontend {
         if cancelled() {
             candle_core::bail!("CosyVoice text processing cancelled");
         }
-        let groups = split_paragraph(&text, chinese, tokenize)?;
-        static PUNCTUATION: OnceLock<regex::Regex> = OnceLock::new();
-        let punctuation = PUNCTUATION
-            .get_or_init(|| regex::Regex::new(r"^[\p{P}\p{S}]*$").expect("static regex"));
-        Ok(groups
-            .into_iter()
-            .filter(|text| !punctuation.is_match(text))
-            .collect())
+        Ok(Some((text, chinese)))
     }
 }
+
+fn punctuation_only(text: &str) -> bool {
+    static PUNCTUATION: OnceLock<regex::Regex> = OnceLock::new();
+    PUNCTUATION
+        .get_or_init(|| regex::Regex::new(r"^[\p{P}\p{S}]*$").expect("static regex"))
+        .is_match(text)
+}
+
+fn finish_unit(mut text: String, chinese: bool) -> Result<String> {
+    if punctuation_only(text.trim()) {
+        candle_core::bail!("CosyVoice3 planned unit is empty or contains only punctuation");
+    }
+    let end = text.trim_end_matches(['"', '”']);
+    if !end.ends_with(|ch: char| sentence_marks(chinese).contains(ch)) {
+        text.push(if chinese { '。' } else { '.' });
+    }
+    Ok(text)
+}
+
 fn text_error(error: talechime_text::Error) -> candle_core::Error {
     candle_core::Error::Msg(error.to_string())
+}
+
+fn sentence_marks(chinese: bool) -> &'static str {
+    if chinese {
+        "。？！；：、.?!;"
+    } else {
+        ".?!;:"
+    }
 }
 
 fn split_paragraph(
@@ -102,11 +153,7 @@ fn split_paragraph(
     chinese: bool,
     tokenize: impl Fn(&str) -> Result<usize>,
 ) -> Result<Vec<String>> {
-    let punctuation = if chinese {
-        "。？！；：、.?!;"
-    } else {
-        ".?!;:"
-    };
+    let punctuation = sentence_marks(chinese);
     let mut chars: Vec<_> = text.chars().collect();
     if chars.is_empty() {
         return Ok(Vec::new());
@@ -171,6 +218,26 @@ fn split_paragraph(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn normalized_unit_keeps_all_sentences_and_terminal_punctuation() {
+        let expanded = format!("{}。{}！", "甲".repeat(65), "乙".repeat(30));
+        assert_eq!(
+            split_paragraph(&expanded, true, |_| unreachable!())
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(finish_unit(expanded.clone(), true).unwrap(), expanded);
+        assert_eq!(
+            finish_unit("他说：“你好。”".into(), true).unwrap(),
+            "他说：“你好。”"
+        );
+        assert_eq!(finish_unit("One! Two".into(), false).unwrap(), "One! Two.");
+        assert_eq!(finish_unit("下一句".into(), true).unwrap(), "下一句。");
+        assert!(finish_unit("？！".into(), true).is_err());
+        assert!(finish_unit(" ".into(), false).is_err());
+    }
+
     #[test]
     fn grouping_uses_official_limits_and_preserves_quotes() {
         let text = format!("{}。{}。短句。", "甲".repeat(65), "乙".repeat(65));

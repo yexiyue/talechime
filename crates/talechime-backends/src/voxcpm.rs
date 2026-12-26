@@ -228,6 +228,10 @@ impl Backend for VoxBackend {
             Ok(receiver)
         })
     }
+    fn validate_unit(&self, text: &str) -> Result<(), BackendError> {
+        crate::validate_unit_chars(text, 100)
+    }
+
     fn next_segment<'a>(
         &'a self,
         request: talechime_core::backend::SegmentationRequest<'a>,

@@ -75,6 +75,14 @@ impl SegmentRequest<'_> {
 
 /// Domain interface shared by real and deterministic testing backends.
 pub trait Backend {
+    /// Validate an indivisible host-planned request before any audio is generated.
+    /// Opt in only when stream() accepts the whole request without segmentation.
+    fn validate_unit(&self, _text: &str) -> Result<(), BackendError> {
+        Err(BackendError::Unsupported(
+            "planned units unavailable".into(),
+        ))
+    }
+
     fn capabilities(&self) -> Capabilities;
     /// Refresh reference-voice metadata after the host installs a library asset.
     /// Static catalogs need no action. This must not reload weights or change
@@ -90,6 +98,12 @@ pub trait Backend {
     }
     /// Primary synthesis boundary. Every successful segment terminates with End.
     fn stream<'a>(&'a self, request: SegmentRequest<'a>) -> Streaming<'a>;
+
+    /// One validated host-planned request. Backends with their own text
+    /// chunker override this to require one native inference context.
+    fn stream_unit<'a>(&'a self, request: SegmentRequest<'a>) -> Streaming<'a> {
+        self.stream(request)
+    }
     /// Collect a stream for offline export and model comparison.
     fn synthesize<'a>(&'a self, request: SegmentRequest<'a>) -> Synthesis<'a> {
         Box::pin(async move {

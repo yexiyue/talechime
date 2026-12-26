@@ -60,6 +60,7 @@ pub struct PlanProgress {
 }
 
 pub(super) struct PlanInput {
+    pub(super) single_unit: bool,
     pub(super) params: crate::params::GenerationParams,
     pub(super) seed: crate::params::SeedPolicy,
     pub(super) plan: RefCell<SpeechPlan>,
@@ -74,6 +75,7 @@ pub(super) struct PlanInput {
 impl PlanInput {
     pub(super) fn new(plan: SpeechPlan, byte: usize) -> Self {
         Self {
+            single_unit: false,
             params: crate::params::GenerationParams::default(),
             seed: crate::params::SeedPolicy::default(),
             plan: RefCell::new(plan),

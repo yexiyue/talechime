@@ -100,11 +100,20 @@ pub(super) fn load(
 fn inference_error(error: anyhow::Error) -> BackendError {
     BackendError::Synthesis(error.to_string())
 }
+type Prompts = std::collections::HashMap<String, (PathBuf, talechime_qwen3_tts::VoiceClonePrompt)>;
+
+// The parent already scopes the cache to backend/model/revision/voice.
+// Never accept the old, unbound v2 file, even after an in-place replacement.
+pub(super) fn prompt_path(path: &std::path::Path, transcript: &str) -> anyhow::Result<PathBuf> {
+    let digest = crate::reference::prompt_digest(path, transcript)?;
+    Ok(path.join(format!("prompt-rope-v3-{digest}.json")))
+}
+
 fn generate(
     model: &Qwen3TTS,
     directory: &std::path::Path,
     variant: super::models::Model,
-    prompts: &mut std::collections::HashMap<String, talechime_qwen3_tts::VoiceClonePrompt>,
+    prompts: &mut Prompts,
     request: &Request,
 ) -> Result<(), BackendError> {
     let language = request.language.unwrap_or(Language::Auto);
@@ -115,12 +124,14 @@ fn generate(
             .chunk_frames
             .unwrap_or(if model.device().is_cuda() { 20 } else { 10 });
     let mut stream = if request.voice.starts_with("custom:") {
-        if !prompts.contains_key(&request.voice) {
-            let store = super::voice_store(directory, variant).map_err(inference_error)?;
-            let voice = store.load(&request.voice).map_err(inference_error)?;
-            let path = store.path(&request.voice).map_err(inference_error)?;
-            // Preserve old caches while regenerating references with corrected RoPE.
-            let cache = path.join("prompt-encoder-rope-v2.json");
+        let store = super::voice_store(directory, variant).map_err(inference_error)?;
+        let voice = store.load(&request.voice).map_err(inference_error)?;
+        let path = store.path(&request.voice).map_err(inference_error)?;
+        let cache = prompt_path(&path, &voice.transcript).map_err(inference_error)?;
+        if prompts
+            .get(&request.voice)
+            .is_none_or(|(key, _)| key != &cache)
+        {
             let prompt = if cache.exists() {
                 talechime_qwen3_tts::VoiceClonePrompt::load(&cache, model.device())
                     .map_err(inference_error)?
@@ -131,6 +142,11 @@ fn generate(
                 let prompt = model
                     .create_voice_clone_prompt(&reference, Some(&voice.transcript))
                     .map_err(inference_error)?;
+                if prompt_path(&path, &voice.transcript).map_err(inference_error)? != cache {
+                    return Err(BackendError::Synthesis(
+                        "Qwen reference changed during encoding".into(),
+                    ));
+                }
                 let temp = tempfile::NamedTempFile::new_in(&path)
                     .map_err(|e| inference_error(e.into()))?;
                 prompt.save(temp.path()).map_err(inference_error)?;
@@ -138,11 +154,17 @@ fn generate(
                     .map_err(|e| inference_error(e.into()))?;
                 prompt
             };
-            prompts.insert(request.voice.clone(), prompt);
+            if prompt.ref_codes.is_none() || prompt.ref_text_ids.as_ref().is_none_or(Vec::is_empty)
+            {
+                return Err(BackendError::Synthesis(
+                    "incomplete Qwen ICL reference".into(),
+                ));
+            }
+            prompts.insert(request.voice.clone(), (cache, prompt));
         }
         model.synthesize_voice_clone_streaming(
             &request.text,
-            &prompts[&request.voice],
+            &prompts[&request.voice].1,
             language,
             options,
         )
@@ -218,5 +240,20 @@ pub(super) fn validate_completion(eos: bool, emitted: bool) -> Result<(), Backen
     if !emitted {
         return Err(BackendError::Unsupported("Qwen produced no audio".into()));
     }
+    Ok(())
+}
+
+#[test]
+fn prompt_identity_tracks_audio_and_exact_transcript() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    let wav = root.join("reference.wav");
+    assert!(prompt_path(root, "你好。").is_err());
+    std::fs::write(&wav, b"first")?;
+    let first = prompt_path(root, "你好。")?;
+    assert_eq!(first, prompt_path(root, "你好。")?);
+    assert_ne!(first, prompt_path(root, "你好！")?);
+    std::fs::write(wav, b"other")?;
+    assert_ne!(first, prompt_path(root, "你好。")?);
     Ok(())
 }

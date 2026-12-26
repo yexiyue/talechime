@@ -192,6 +192,27 @@ async fn auto_without_calibration_uses_cpu_without_writing_or_reading_cache() {
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
 }
 #[tokio::test]
+async fn calibration_never_chooses_an_installed_clone_without_a_default() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut model, trace) = model(root.path(), false);
+    model.capabilities.default_voice.clear();
+    model.capabilities.voices = vec!["custom:private".into()];
+    let (tx, _rx) = mpsc::channel(16);
+    model
+        .prepare(
+            PrepareOptions {
+                device: Device::Auto,
+                calibrate: true,
+                ..Default::default()
+            },
+            tx,
+        )
+        .await
+        .unwrap();
+    assert_eq!(*trace.loads.borrow(), [(Device::Cpu, false)]);
+}
+
+#[tokio::test]
 async fn failed_calibration_retains_cpu_and_does_not_publish_a_cache() {
     let root = tempfile::tempdir().unwrap();
     let (model, loads) = model(root.path(), true);

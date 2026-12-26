@@ -434,6 +434,29 @@ impl Model {
         opts: &Options,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Outcome> {
+        self.generate_inner(text, lang, opts, cancelled, false)
+    }
+
+    /// Normalize and synthesize one indivisible unit. A normalized input that
+    /// cannot fit the configured segment and GPT budgets fails before decoding.
+    pub fn generate_unit_with_cancel(
+        &mut self,
+        text: &str,
+        lang: &str,
+        opts: &Options,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Outcome> {
+        self.generate_inner(text, lang, opts, cancelled, true)
+    }
+
+    fn generate_inner(
+        &mut self,
+        text: &str,
+        lang: &str,
+        opts: &Options,
+        cancelled: &dyn Fn() -> bool,
+        planned_unit: bool,
+    ) -> Result<Outcome> {
         let _report = crate::profile::report();
         // Cloned tensor handles: the owned copy releases the `&self`
         // borrow so experiments like `decode_on_cpu` can take `&mut self`
@@ -504,8 +527,14 @@ impl Model {
             self.japanese_frontend.as_ref(),
             cancelled,
         )?;
-        let segments =
-            self.split_text_by_tokens(&text, opts.max_text_tokens_per_segment, &lang_prefix)?;
+        let segments = Self::text_segments(
+            &self.tokenizer,
+            &text,
+            opts.max_text_tokens_per_segment,
+            self.config.gpt.max_text_tokens,
+            &lang_prefix,
+            planned_unit,
+        )?;
 
         let lang_id = tokenizer::lang_to_token(lang);
         let stop_text = self.config.gpt.stop_text_token;
@@ -695,20 +724,28 @@ impl Model {
     /// `split_text_by_tokens`: split at punctuation into chunks whose
     /// tiktoken length (including the language prefix) fits the budget;
     /// `<|SPECIAL_TOKEN_n|>…<|SPECIAL_TOKEN_n|>` spans stay atomic.
-    fn split_text_by_tokens(
-        &self,
+    fn text_segments(
+        tokenizer: &Tokenizer,
         text: &str,
         max_tokens: usize,
+        model_limit: usize,
         lang_prefix: &str,
+        planned_unit: bool,
     ) -> Result<Vec<String>> {
-        let capacity = self.config.gpt.max_text_tokens + 2;
-        let prefix_len = self.tokenizer.encode(lang_prefix).len();
-        let budget = max_tokens
-            .min(capacity.saturating_sub(2))
-            .saturating_sub(prefix_len)
-            .max(1);
-
-        let token_len = |s: &str| -> usize { self.tokenizer.encode(s).len() };
+        // GPT reserves two additional positions for the start and stop tokens.
+        let limit = max_tokens.min(model_limit);
+        let token_len = |s: &str| tokenizer.encode(s).len();
+        if planned_unit {
+            if text.trim().is_empty() {
+                candle_core::bail!("IndexTTS planned unit is empty after normalization");
+            }
+            // Encode the exact model input: BPE may merge across the prefix boundary.
+            if token_len(&format!("{lang_prefix}{text}")) > limit {
+                candle_core::bail!("IndexTTS planned unit exceeds {limit} text tokens");
+            }
+            return Ok(vec![text.to_owned()]);
+        }
+        let budget = limit.saturating_sub(token_len(lang_prefix)).max(1);
         if token_len(text) <= budget {
             return Ok(vec![text.to_string()]);
         }
@@ -960,6 +997,29 @@ mod tests {
             replaced.flatten_all().unwrap().to_vec1::<f32>().unwrap(),
             expected.flatten_all().unwrap().to_vec1::<f32>().unwrap()
         );
+    }
+
+    #[test]
+    fn planned_unit_checks_the_complete_normalized_input_including_language() {
+        let tokenizer = Tokenizer::from_ranks(
+            (u8::MIN..=u8::MAX)
+                .map(|byte| (vec![byte], u32::from(byte)))
+                .collect(),
+        )
+        .unwrap();
+        let text = "one. two!";
+        let prefix = "<|en|> ";
+        let size = tokenizer.encode(&format!("{prefix}{text}")).len();
+        let segments = |budget, capacity, unit| {
+            Model::text_segments(&tokenizer, text, budget, capacity, prefix, unit)
+        };
+        assert_eq!(segments(size, size, true).unwrap(), [text]);
+        assert!(segments(size - 1, size, true).is_err());
+        assert!(segments(size, size - 1, true).is_err());
+        let native = segments(size - 1, size, false).unwrap();
+        assert!(native.len() > 1);
+        assert_eq!(native.concat(), text);
+        assert!(Model::text_segments(&tokenizer, " ", size, size, prefix, true).is_err());
     }
 
     #[test]

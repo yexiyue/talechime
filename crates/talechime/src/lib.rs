@@ -116,3 +116,15 @@ pub async fn prepare_readback(
 }
 
 pub use talechime_backends::ResourcePlan;
+
+/// Load a verified local pair without preparing or downloading resources.
+/// SenseVoice performs the quick first pass. Qwen3-ASR reviews differences.
+#[cfg(feature = "asr")]
+pub async fn load_cached_readback(
+    options: ReadbackModelOptions,
+    downloads: &Downloads,
+) -> anyhow::Result<Verifier> {
+    let primary = talechime_backends::asr::load_sensevoice(downloads, options.threads).await?;
+    let reviewer = talechime_backends::asr::load_qwen(downloads).await?;
+    Ok(Verifier::new(primary, reviewer)?)
+}

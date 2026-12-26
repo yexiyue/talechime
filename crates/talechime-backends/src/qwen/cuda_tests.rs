@@ -43,12 +43,8 @@ impl TemporaryReference {
     }
 
     fn cache(&self) -> anyhow::Result<PathBuf> {
-        Ok(self
-            .store
-            .as_ref()
-            .unwrap()
-            .path(&self.id)?
-            .join("prompt-encoder-rope-v2.json"))
+        let store = self.store.as_ref().unwrap();
+        super::runtime::prompt_path(&store.path(&self.id)?, TEXT)
     }
 
     fn remove(mut self) -> anyhow::Result<()> {

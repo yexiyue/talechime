@@ -10,6 +10,7 @@ pub(super) struct Request {
     #[cfg(feature = "performance-tools")]
     pub(crate) perf: crate::performance::OwnerContext,
     pub text: String,
+    pub planned_unit: bool,
     pub voice: String,
     pub resolved: super::params::Resolved,
     pub audio: mpsc::Sender<Result<AudioChunk, BackendError>>,
@@ -241,14 +242,19 @@ fn generate(
             .prepare_emo_reference(&emotion)
             .map_err(|e| BackendError::Synthesis(e.to_string()))?;
     }
-    let outcome = model
-        .generate_with_cancel(
-            &request.text,
-            &request.resolved.language,
-            &request.resolved.options,
-            &|| request.audio.is_closed(),
-        )
-        .map_err(|error| BackendError::Synthesis(error.to_string()))?;
+    let generate = if request.planned_unit {
+        talechime_indextts::Model::generate_unit_with_cancel
+    } else {
+        talechime_indextts::Model::generate_with_cancel
+    };
+    let outcome = generate(
+        model,
+        &request.text,
+        &request.resolved.language,
+        &request.resolved.options,
+        &|| request.audio.is_closed(),
+    )
+    .map_err(|error| BackendError::Synthesis(error.to_string()))?;
     if request.audio.is_closed() {
         return Ok(());
     }
@@ -386,6 +392,7 @@ mod tests {
                 #[cfg(feature = "performance-tools")]
                 perf: crate::performance::OwnerContext::capture(),
                 text: "你好，欢迎收听今天的故事。".into(),
+                planned_unit: false,
                 voice: "custom:check".into(),
                 resolved: super::super::params::resolve(params, style, 7330414270409262323)?,
                 audio: tx,
@@ -459,6 +466,7 @@ mod tests {
             #[cfg(feature = "performance-tools")]
             perf: crate::performance::OwnerContext::capture(),
             text: "你好，欢迎收听今天的故事。".into(),
+            planned_unit: false,
             voice: "custom:check".into(),
             resolved: super::super::params::resolve(
                 &talechime_core::params::GenerationParams::new(),
