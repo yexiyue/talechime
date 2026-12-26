@@ -471,6 +471,81 @@ fn send_audio(
     }
 }
 
+/// Encode and publish one reference with the native CPU codec.
+/// Missing codec resources are prepared on demand; synthesis weights are not downloaded.
+pub async fn import_voice(
+    root: PathBuf,
+    downloads: &crate::downloads::Downloads,
+    id: String,
+    name: String,
+    wav: PathBuf,
+) -> anyhow::Result<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let reference_path = super::voices::VoiceStore::new(&data_directory(&root)).path(&id)?;
+    crate::registry::validate_model_data_root(&root, &reference_path, downloads.cache_dir())?;
+    // Reject unreadable/invalid audio before preparing any codec resources.
+    let samples = super::audio::read_wav(&wav)?;
+    let resources: Vec<crate::resources::Resource> =
+        serde_json::from_str(include_str!("nano/resources.json"))?;
+    let codec = resources
+        .into_iter()
+        .filter(|resource| resource.path.starts_with("codec/"))
+        .collect();
+    let (progress, receiver) = mpsc::channel(1);
+    drop(receiver);
+    let cached =
+        crate::resources::prepare_cached("moss/nano-candle/reference", codec, downloads, progress)
+            .await?;
+    let mut paths = cached.into_iter().collect();
+    let codec = CodecFiles::from_resolved(&mut paths)?;
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let signal = cancelled.clone();
+    let (reply, result) = oneshot::channel();
+    let handle = std::thread::Builder::new()
+        .name("moss-nano-voice-import".into())
+        .spawn(move || {
+            let encoded = (|| {
+                let check = || signal.load(Ordering::Relaxed);
+                anyhow::ensure!(!check(), "Nano voice import cancelled");
+                let mut codec = talechime_moss_tts::codec::AudioCodec::load_files(
+                    &codec.config,
+                    &codec.shards,
+                    &CandleDevice::Cpu,
+                    DType::F32,
+                )?;
+                let codes = codec
+                    .encode(&samples, 16, &check)?
+                    .into_iter()
+                    .map(|row| row.into_iter().map(|id| id as i32).collect())
+                    .collect();
+                anyhow::ensure!(!check(), "Nano voice import cancelled");
+                super::voices::VoiceStore::new(&data_directory(&root)).save(id, name, codes)
+            })();
+            let _ = reply.send(encoded);
+        })?;
+    let _owner = ImportThread {
+        cancelled,
+        handle: Some(handle),
+    };
+    result
+        .await
+        .map_err(|_| anyhow::anyhow!("Nano voice import thread exited"))?
+}
+
+struct ImportThread {
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+impl Drop for ImportThread {
+    fn drop(&mut self) {
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -702,80 +777,5 @@ mod tests {
                 .any(|id| id == "custom:shared")
         );
         Ok(())
-    }
-}
-
-/// Encode and publish one reference with the native CPU codec.
-/// Missing codec resources are prepared on demand; synthesis weights are not downloaded.
-pub async fn import_voice(
-    root: PathBuf,
-    downloads: &crate::downloads::Downloads,
-    id: String,
-    name: String,
-    wav: PathBuf,
-) -> anyhow::Result<()> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    let reference_path = super::voices::VoiceStore::new(&data_directory(&root)).path(&id)?;
-    crate::registry::validate_model_data_root(&root, &reference_path, downloads.cache_dir())?;
-    // Reject unreadable/invalid audio before preparing any codec resources.
-    let samples = super::audio::read_wav(&wav)?;
-    let resources: Vec<crate::resources::Resource> =
-        serde_json::from_str(include_str!("nano/resources.json"))?;
-    let codec = resources
-        .into_iter()
-        .filter(|resource| resource.path.starts_with("codec/"))
-        .collect();
-    let (progress, receiver) = mpsc::channel(1);
-    drop(receiver);
-    let cached =
-        crate::resources::prepare_cached("moss/nano-candle/reference", codec, downloads, progress)
-            .await?;
-    let mut paths = cached.into_iter().collect();
-    let codec = CodecFiles::from_resolved(&mut paths)?;
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let signal = cancelled.clone();
-    let (reply, result) = oneshot::channel();
-    let handle = std::thread::Builder::new()
-        .name("moss-nano-voice-import".into())
-        .spawn(move || {
-            let encoded = (|| {
-                let check = || signal.load(Ordering::Relaxed);
-                anyhow::ensure!(!check(), "Nano voice import cancelled");
-                let mut codec = talechime_moss_tts::codec::AudioCodec::load_files(
-                    &codec.config,
-                    &codec.shards,
-                    &CandleDevice::Cpu,
-                    DType::F32,
-                )?;
-                let codes = codec
-                    .encode(&samples, 16, &check)?
-                    .into_iter()
-                    .map(|row| row.into_iter().map(|id| id as i32).collect())
-                    .collect();
-                anyhow::ensure!(!check(), "Nano voice import cancelled");
-                super::voices::VoiceStore::new(&data_directory(&root)).save(id, name, codes)
-            })();
-            let _ = reply.send(encoded);
-        })?;
-    let _owner = ImportThread {
-        cancelled,
-        handle: Some(handle),
-    };
-    result
-        .await
-        .map_err(|_| anyhow::anyhow!("Nano voice import thread exited"))?
-}
-
-struct ImportThread {
-    cancelled: Arc<std::sync::atomic::AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-impl Drop for ImportThread {
-    fn drop(&mut self) {
-        self.cancelled
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
     }
 }

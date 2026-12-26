@@ -69,190 +69,6 @@ struct Data {
     pos_hmm: segment::PosHmm,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn frontend() -> Frontend {
-        let data:Data=serde_json::from_value(serde_json::json!({
-            "format":"kokoro-misaki-zh-v1","source_revision":"test-only",
-            "syllables":[["n","i3"],["h","ao3"],["t","ian1"],["q","i4"],["h","en3"]],
-            "words":{"你":[0],"好":[1],"天":[2],"气":[3],"很":[4]},
-            "phoneme_map":{"n":"ㄋ","i":"ㄧ","h":"ㄏ","ao":"ㄠ","t":"ㄊ","ian":"言","q":"ㄑ","en":"ㄣ"},
-            "neutral_words":[],"not_neutral_words":[],"numeric_chars":[],"must_erhua":[],"not_erhua":[],
-            "pos_hmm":{"states":[["S","n"]],"start":[0.0],"transitions":[{"0":0.0}],"emissions":[{}],"char_states":{}}
-        })).unwrap();
-        let mut jieba = Jieba::empty();
-        let mut tags = HashMap::new();
-        for word in ["你", "好", "天", "气", "很"] {
-            jieba.add_word(word, Some(10), Some("n"));
-            tags.insert(word.into(), (10, "n".into()));
-        }
-        Frontend {
-            data,
-            jieba,
-            tags,
-            max_word_chars: 1,
-        }
-    }
-
-    // 真实失败形态：规范化不修改来源。
-    const FAILING_SLICE: &str = "\u{3000}\u{3000}两个测试员站在门口。‘第一位测试员’拿着笔记本。 \r\n\u{3000}\u{3000}他想了想…… \r\n\u{3000}\u{3000}另一位说：‘你好’。";
-
-    #[test]
-    fn execution_text_normalizes_line_breaks_and_unsupported_symbols() {
-        let spoken = execution_text(FAILING_SLICE);
-        assert!(
-            !spoken.contains('\n') && !spoken.contains('\r') && !spoken.contains('\u{3000}'),
-            "interior line breaks become plain spaces: {spoken:?}"
-        );
-        assert!(
-            !spoken.contains(['‘', '’', '\'']),
-            "single quotes map to supported double quotes: {spoken:?}"
-        );
-        assert!(spoken.contains("\"你好\""), "mapped to ASCII double quotes");
-        assert!(spoken.contains('…'), "ellipsis stays");
-        // 原文不动：规范化只作用于送入引擎的文本。
-        assert!(FAILING_SLICE.contains('\r') && FAILING_SLICE.contains('‘'));
-        assert_eq!(
-            execution_text("阿明·小林"),
-            "阿明 小林",
-            "interpunct separates names"
-        );
-        assert_eq!(
-            execution_text("50% off"),
-            "50% off",
-            "digits and percent pass"
-        );
-        assert_eq!(
-            execution_text("你好🙂"),
-            "你好🙂",
-            "unknown content reaches backend"
-        );
-        assert_eq!(execution_text("他说don’t走"), "他说don't走");
-        assert_eq!(execution_text("～~–"), "……—", "tilde and en dash map");
-        assert_eq!(
-            execution_text("『x』〈y〉[z]\u{feff}\u{200b}"),
-            "“x”《y》【z】",
-            "brackets map and zero-width noise is dropped"
-        );
-        assert_eq!(
-            execution_text("　\n\r "),
-            " ",
-            "whitespace collapses per character"
-        );
-    }
-
-    #[test]
-    fn bounded_segments_cover_original_utf8_without_truncation() -> Result<()> {
-        let frontend = frontend();
-        let text = format!("\n{}  ", "你好！\n天气很好。".repeat(80));
-        let segments = frontend.segments(&text, 20)?;
-        assert!(segments.len() > 2);
-        let mut cursor = 0;
-        let mut restored = String::new();
-        for segment in &segments {
-            assert_eq!(segment.range.start, cursor);
-            assert!(segment.phonemes.chars().count() <= 20 && !segment.phonemes.is_empty());
-            restored.push_str(&text[segment.range.clone()]);
-            cursor = segment.range.end;
-        }
-        assert_eq!(cursor, text.len());
-        assert_eq!(restored, text);
-        Ok(())
-    }
-
-    #[test]
-    fn unsupported_input_and_invalid_budgets_are_explicit() -> Result<()> {
-        let frontend = frontend();
-        assert!(!frontend.phonemes("你好Kokoro")?.is_empty());
-        assert!(frontend.phonemes("你好🙂").is_err());
-        assert!(frontend.segments("你好", 0).is_err());
-        assert!(frontend.segments("你好", 511).is_err());
-        assert!(frontend.segments("2026", 3).is_err());
-        let error = frontend
-            .segments("２０２６", 3)
-            .err()
-            .expect("cannot split a full-width number");
-        assert!(
-            error
-                .to_string()
-                .contains("without breaking a numeric expression")
-        );
-        assert!(frontend.segments(" \n\r\n ", 20)?.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn mixed_english_preserves_words_and_unsupported_content() -> Result<()> {
-        let frontend = frontend();
-        let english = frontend.phonemes("hello")?;
-        let mixed = frontend.phonemes("你好hello你好")?;
-        assert!(mixed.contains(&english));
-        assert!(!frontend.phonemes("你好S")?.is_empty());
-        assert!(!frontend.phonemes("你好zorbulate")?.is_empty());
-        assert!(frontend.phonemes("你好hello🙂").is_err());
-        let text = "你好hello-world你好";
-        let segments = frontend.segments(text, 15)?;
-        assert_eq!(
-            segments
-                .iter()
-                .map(|s| &text[s.range.clone()])
-                .collect::<String>(),
-            text
-        );
-        for segment in &segments {
-            let part = &text[segment.range.clone()];
-            assert!(!part.ends_with("hello-") && !part.starts_with("-world"));
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "g2pw")]
-    #[test]
-    #[ignore = "requires prepared Kokoro frontend and g2pW resources"]
-    fn real_context_supports_mixed_english() -> Result<()> {
-        let root = std::env::var_os("KOKORO_RUNTIME_DIR")
-            .ok_or_else(|| candle_core::Error::Msg("set KOKORO_RUNTIME_DIR".into()))?;
-        let root = std::path::PathBuf::from(root);
-        let frontend = Frontend::load(&root.join("frontend"))?;
-        let mut context = crate::context::ContextModel::load(&root.join("context"))?;
-        let mixed =
-            frontend.phonemes_with_context("银行旁边停着S600。", &mut context, &|| false)?;
-        assert!(!mixed.is_empty());
-        assert!(mixed.contains(&frontend.phonemes("S")?));
-        assert!(
-            frontend
-                .phonemes_with_context("你好🙂", &mut context, &|| false)
-                .is_err()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn e_erhua_consumes_the_marker_when_rendered_as_er() -> Result<()> {
-        let mut frontend = frontend();
-        let initial = frontend.data.syllables.len();
-        frontend
-            .data
-            .syllables
-            .extend([["zh".into(), "e4".into()], ["".into(), "er2".into()]]);
-        frontend
-            .data
-            .words
-            .insert("这儿".into(), vec![initial, initial + 1]);
-        frontend
-            .data
-            .phoneme_map
-            .extend([("zh".into(), "ㄓ".into()), ("er".into(), "ㄦ".into())]);
-        frontend.max_word_chars = 2;
-        frontend.jieba.add_word("这儿", Some(100), Some("r"));
-        frontend.tags.insert("这儿".into(), (100, "r".into()));
-        assert_eq!(frontend.phonemes("这儿")?, "ㄓㄦ4");
-        Ok(())
-    }
-}
-
 #[derive(Clone, Debug)]
 struct Word {
     text: String,
@@ -751,5 +567,189 @@ impl Frontend {
             previous.push('R');
             previous.push(tone);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frontend() -> Frontend {
+        let data:Data=serde_json::from_value(serde_json::json!({
+            "format":"kokoro-misaki-zh-v1","source_revision":"test-only",
+            "syllables":[["n","i3"],["h","ao3"],["t","ian1"],["q","i4"],["h","en3"]],
+            "words":{"你":[0],"好":[1],"天":[2],"气":[3],"很":[4]},
+            "phoneme_map":{"n":"ㄋ","i":"ㄧ","h":"ㄏ","ao":"ㄠ","t":"ㄊ","ian":"言","q":"ㄑ","en":"ㄣ"},
+            "neutral_words":[],"not_neutral_words":[],"numeric_chars":[],"must_erhua":[],"not_erhua":[],
+            "pos_hmm":{"states":[["S","n"]],"start":[0.0],"transitions":[{"0":0.0}],"emissions":[{}],"char_states":{}}
+        })).unwrap();
+        let mut jieba = Jieba::empty();
+        let mut tags = HashMap::new();
+        for word in ["你", "好", "天", "气", "很"] {
+            jieba.add_word(word, Some(10), Some("n"));
+            tags.insert(word.into(), (10, "n".into()));
+        }
+        Frontend {
+            data,
+            jieba,
+            tags,
+            max_word_chars: 1,
+        }
+    }
+
+    // 真实失败形态：规范化不修改来源。
+    const FAILING_SLICE: &str = "\u{3000}\u{3000}两个测试员站在门口。‘第一位测试员’拿着笔记本。 \r\n\u{3000}\u{3000}他想了想…… \r\n\u{3000}\u{3000}另一位说：‘你好’。";
+
+    #[test]
+    fn execution_text_normalizes_line_breaks_and_unsupported_symbols() {
+        let spoken = execution_text(FAILING_SLICE);
+        assert!(
+            !spoken.contains('\n') && !spoken.contains('\r') && !spoken.contains('\u{3000}'),
+            "interior line breaks become plain spaces: {spoken:?}"
+        );
+        assert!(
+            !spoken.contains(['‘', '’', '\'']),
+            "single quotes map to supported double quotes: {spoken:?}"
+        );
+        assert!(spoken.contains("\"你好\""), "mapped to ASCII double quotes");
+        assert!(spoken.contains('…'), "ellipsis stays");
+        // 原文不动：规范化只作用于送入引擎的文本。
+        assert!(FAILING_SLICE.contains('\r') && FAILING_SLICE.contains('‘'));
+        assert_eq!(
+            execution_text("阿明·小林"),
+            "阿明 小林",
+            "interpunct separates names"
+        );
+        assert_eq!(
+            execution_text("50% off"),
+            "50% off",
+            "digits and percent pass"
+        );
+        assert_eq!(
+            execution_text("你好🙂"),
+            "你好🙂",
+            "unknown content reaches backend"
+        );
+        assert_eq!(execution_text("他说don’t走"), "他说don't走");
+        assert_eq!(execution_text("～~–"), "……—", "tilde and en dash map");
+        assert_eq!(
+            execution_text("『x』〈y〉[z]\u{feff}\u{200b}"),
+            "“x”《y》【z】",
+            "brackets map and zero-width noise is dropped"
+        );
+        assert_eq!(
+            execution_text("　\n\r "),
+            " ",
+            "whitespace collapses per character"
+        );
+    }
+
+    #[test]
+    fn bounded_segments_cover_original_utf8_without_truncation() -> Result<()> {
+        let frontend = frontend();
+        let text = format!("\n{}  ", "你好！\n天气很好。".repeat(80));
+        let segments = frontend.segments(&text, 20)?;
+        assert!(segments.len() > 2);
+        let mut cursor = 0;
+        let mut restored = String::new();
+        for segment in &segments {
+            assert_eq!(segment.range.start, cursor);
+            assert!(segment.phonemes.chars().count() <= 20 && !segment.phonemes.is_empty());
+            restored.push_str(&text[segment.range.clone()]);
+            cursor = segment.range.end;
+        }
+        assert_eq!(cursor, text.len());
+        assert_eq!(restored, text);
+        Ok(())
+    }
+
+    #[test]
+    fn unsupported_input_and_invalid_budgets_are_explicit() -> Result<()> {
+        let frontend = frontend();
+        assert!(!frontend.phonemes("你好Kokoro")?.is_empty());
+        assert!(frontend.phonemes("你好🙂").is_err());
+        assert!(frontend.segments("你好", 0).is_err());
+        assert!(frontend.segments("你好", 511).is_err());
+        assert!(frontend.segments("2026", 3).is_err());
+        let error = frontend
+            .segments("２０２６", 3)
+            .err()
+            .expect("cannot split a full-width number");
+        assert!(
+            error
+                .to_string()
+                .contains("without breaking a numeric expression")
+        );
+        assert!(frontend.segments(" \n\r\n ", 20)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_english_preserves_words_and_unsupported_content() -> Result<()> {
+        let frontend = frontend();
+        let english = frontend.phonemes("hello")?;
+        let mixed = frontend.phonemes("你好hello你好")?;
+        assert!(mixed.contains(&english));
+        assert!(!frontend.phonemes("你好S")?.is_empty());
+        assert!(!frontend.phonemes("你好zorbulate")?.is_empty());
+        assert!(frontend.phonemes("你好hello🙂").is_err());
+        let text = "你好hello-world你好";
+        let segments = frontend.segments(text, 15)?;
+        assert_eq!(
+            segments
+                .iter()
+                .map(|s| &text[s.range.clone()])
+                .collect::<String>(),
+            text
+        );
+        for segment in &segments {
+            let part = &text[segment.range.clone()];
+            assert!(!part.ends_with("hello-") && !part.starts_with("-world"));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "g2pw")]
+    #[test]
+    #[ignore = "requires prepared Kokoro frontend and g2pW resources"]
+    fn real_context_supports_mixed_english() -> Result<()> {
+        let root = std::env::var_os("KOKORO_RUNTIME_DIR")
+            .ok_or_else(|| candle_core::Error::Msg("set KOKORO_RUNTIME_DIR".into()))?;
+        let root = std::path::PathBuf::from(root);
+        let frontend = Frontend::load(&root.join("frontend"))?;
+        let mut context = crate::context::ContextModel::load(&root.join("context"))?;
+        let mixed =
+            frontend.phonemes_with_context("银行旁边停着S600。", &mut context, &|| false)?;
+        assert!(!mixed.is_empty());
+        assert!(mixed.contains(&frontend.phonemes("S")?));
+        assert!(
+            frontend
+                .phonemes_with_context("你好🙂", &mut context, &|| false)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn e_erhua_consumes_the_marker_when_rendered_as_er() -> Result<()> {
+        let mut frontend = frontend();
+        let initial = frontend.data.syllables.len();
+        frontend
+            .data
+            .syllables
+            .extend([["zh".into(), "e4".into()], ["".into(), "er2".into()]]);
+        frontend
+            .data
+            .words
+            .insert("这儿".into(), vec![initial, initial + 1]);
+        frontend
+            .data
+            .phoneme_map
+            .extend([("zh".into(), "ㄓ".into()), ("er".into(), "ㄦ".into())]);
+        frontend.max_word_chars = 2;
+        frontend.jieba.add_word("这儿", Some(100), Some("r"));
+        frontend.tags.insert("这儿".into(), (100, "r".into()));
+        assert_eq!(frontend.phonemes("这儿")?, "ㄓㄦ4");
+        Ok(())
     }
 }
