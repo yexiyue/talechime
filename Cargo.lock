@@ -2191,35 +2191,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
-name = "hf-hub"
-version = "1.0.0"
-source = "git+https://github.com/yexiyue/hf-hub?rev=52fc24bf0075c4fcf159a03b3de56f5c41121782#52fc24bf0075c4fcf159a03b3de56f5c41121782"
-dependencies = [
- "base64 0.22.1",
- "bon",
- "bytes",
- "futures",
- "getrandom 0.2.17",
- "globset",
- "hf-xet",
- "hyper",
- "pathdiff",
- "percent-encoding",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-retry",
- "tokio-util",
- "tracing",
- "url",
- "wasm-bindgen-futures",
-]
-
-[[package]]
 name = "hf-xet"
 version = "1.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3661,9 +3632,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -5106,7 +5077,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-backends"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -5115,7 +5086,6 @@ dependencies = [
  "flate2",
  "fs2",
  "futures",
- "hf-hub",
  "hound",
  "httpmock",
  "kaldi-fbank",
@@ -5129,6 +5099,7 @@ dependencies = [
  "sha2 0.10.9",
  "talechime-core",
  "talechime-cosyvoice3",
+ "talechime-hf-hub",
  "talechime-indextts",
  "talechime-kokoro",
  "talechime-moss-tts",
@@ -5164,7 +5135,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "chinese-number",
@@ -5189,7 +5160,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-cosyvoice3"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -5209,8 +5180,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "talechime-hf-hub"
+version = "1.0.1"
+source = "git+https://github.com/yexiyue/hf-hub?rev=91915bf8fc5b394352411ef6d839759d369e3f41#91915bf8fc5b394352411ef6d839759d369e3f41"
+dependencies = [
+ "base64 0.22.1",
+ "bon",
+ "bytes",
+ "futures",
+ "getrandom 0.2.17",
+ "globset",
+ "hf-xet",
+ "hyper",
+ "pathdiff",
+ "percent-encoding",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-retry",
+ "tokio-util",
+ "tracing",
+ "url",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "talechime-indextts"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -5234,7 +5234,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-kokoro"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -5255,7 +5255,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-moss-tts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -5272,7 +5272,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-omnivoice"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -5296,7 +5296,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-protocol"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5306,7 +5306,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-qwen3-asr"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -5321,7 +5321,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-qwen3-tts"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "approx",
@@ -5361,7 +5361,7 @@ dependencies = [
 
 [[package]]
 name = "talechime-voxcpm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "candle-core",

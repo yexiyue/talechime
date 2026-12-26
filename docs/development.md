@@ -94,6 +94,8 @@ MOSS Candle 的共用 codec 在注意力完成后才裁剪 K/V，避免提前丢
 协议仍为 v7；当前源码已移除滚动参考字段，旧宿主须更新请求，不提供旧策略兼容层。
 已发布包的历史行为以对应版本为准；宿主需适配已移除的 Rust API 和请求字段。
 
+库批次 `talechime-libs-v0.7.1` 先发布独立下载补丁与文本库，再发布 protocol 0.5、core 0.7、推理库、backends 0.5 和 facade 0.7.1。实验性云端库独立于该依赖图。
+
 库发布批次 `talechime-libs-v0.6.0` 包含 facade/core 0.6.0、backends/protocol 0.4.0、
 MOSS/VoxCPM 0.2.0、Kokoro 0.1.0、Qwen3-TTS 0.4.1、Qwen3-ASR 0.1.2，
 以及 OmniVoice/CosyVoice3/IndexTTS 0.1.1。公共 API 移除以次版本升级标记。

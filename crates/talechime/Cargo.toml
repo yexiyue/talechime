@@ -54,9 +54,9 @@ talechime-qwen3-asr = { workspace = true, optional = true }
 candle-core = { workspace = true, optional = true }
 tracing.workspace = true
 rodio = { workspace = true, optional = true }
-talechime-backends = { path = "../talechime-backends", version = "0.4.0", default-features = false }
-talechime-core = { path = "../talechime-core", version = "0.6.0" }
-talechime-protocol = { path = "../talechime-protocol", version = "0.4.0" }
+talechime-backends = { path = "../talechime-backends", version = "0.5.0", default-features = false }
+talechime-core = { path = "../talechime-core", version = "0.7.0" }
+talechime-protocol = { path = "../talechime-protocol", version = "0.5.0" }
 anyhow.workspace = true
 serde.workspace = true
 thiserror.workspace = true

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
+import tempfile
 import tomllib
 import urllib.error
 import urllib.request
@@ -13,6 +14,7 @@ import urllib.request
 
 ROOT = Path(os.environ.get("TALECHIME_RELEASE_SOURCE", Path(__file__).resolve().parents[2])).resolve()
 PACKAGES = (
+    "talechime-text",
     "talechime-protocol",
     # Cargo resolves dev-dependencies when packaging too (VoxCPM uses core).
     "talechime-core",
@@ -35,7 +37,7 @@ def get(url):
         return response.read()
 
 
-def verify_published_source(directory, commit, archive, name, version, root=ROOT):
+def verify_published_source(directory, commit, archive, name, version, root=ROOT, *, prefix="crates/"):
     """Accept the same commit or an unchanged package from a verified ancestor."""
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as package:
         info = package.extractfile(f"{name}-{version}/.cargo_vcs_info.json")
@@ -43,7 +45,7 @@ def verify_published_source(directory, commit, archive, name, version, root=ROOT
             raise RuntimeError(f"{name}@{version} has no source identity")
         identity = json.load(info)
     published_commit = identity.get("git", {}).get("sha1", "")
-    package_path = f"crates/{directory}"
+    package_path = f"{prefix}{directory}"
     if (
         not re.fullmatch(r"[0-9a-f]{40}", published_commit)
         or identity.get("git", {}).get("dirty", False)
@@ -68,10 +70,10 @@ def verify_published_source(directory, commit, archive, name, version, root=ROOT
     return f"unchanged ancestor {published_commit}"
 
 
-def main():
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    for directory in PACKAGES:
-        manifest = tomllib.loads((ROOT / "crates" / directory / "Cargo.toml").read_text())
+def publish(root, directories, prefix="crates/"):
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    for directory in directories:
+        manifest = tomllib.loads((root / prefix / directory / "Cargo.toml").read_text())
         name, version = manifest["package"]["name"], manifest["package"]["version"]
         try:
             published = json.loads(get(f"https://crates.io/api/v1/crates/{name}/{version}"))
@@ -82,13 +84,33 @@ def main():
             if published["version"]["yanked"]:
                 raise RuntimeError(f"{name}@{version} is yanked")
             archive = get(f"https://static.crates.io/crates/{name}/{name}-{version}.crate")
-            source = verify_published_source(directory, commit, archive, name, version)
+            source = verify_published_source(directory, commit, archive, name, version, root, prefix=prefix)
             print(f"Already published from {source}: {name}@{version}", flush=True)
             continue
         print(f"Publishing {name}@{version}", flush=True)
         # Cargo verifies the packaged source and waits for registry availability.
         # An uncertain upload stops this run; rerun verifies the original version.
-        subprocess.run(["cargo", "publish", "--locked", "-p", name], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "publish", "--locked", "-p", name], cwd=root, check=True)
+
+
+def main():
+    hub = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"].get("dependencies", {}).get("hf-hub", {})
+    if hub.get("package") == "talechime-hf-hub":
+        # Cargo drops git sources on publication. Verify the exact fork before
+        # uploading any consumers, including when resuming a partial release.
+        url = "https://github.com/yexiyue/hf-hub"
+        if hub["git"] != url or not re.fullmatch(r"[0-9a-f]{40}", hub["rev"]):
+            raise ValueError("Expected pinned TaleChime Hub fork")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "fetch", "--depth=1", url, hub["rev"]], cwd=root, check=True)
+            subprocess.run(["git", "checkout", "--detach", hub["rev"]], cwd=root, check=True)
+            package = tomllib.loads((root / "hf-hub/Cargo.toml").read_text())["package"]
+            if package["name"] != hub["package"] or "=" + package["version"] != hub["version"]:
+                raise ValueError("Hub fork identity mismatch")
+            publish(root, ["hf-hub"], prefix="")
+    publish(ROOT, PACKAGES)
 
 
 if __name__ == "__main__":

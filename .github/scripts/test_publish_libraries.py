@@ -38,6 +38,23 @@ class PublicationOrderTests(unittest.TestCase):
                                             f'{name} must precede {manifest["package"]["name"]}')
 
 
+    def test_all_local_dependencies_are_versioned_and_published(self):
+        root = Path(__file__).resolve().parents[2]
+        workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["dependencies"]
+        for directory in release.PACKAGES:
+            manifest = tomllib.loads((root / "crates" / directory / "Cargo.toml").read_text())
+            for key, dep in manifest.get("dependencies", {}).items():
+                if not isinstance(dep, dict):
+                    continue
+                if dep.get("workspace"):
+                    dep = workspace[key]
+                if isinstance(dep, dict) and "path" in dep:
+                    target = Path(dep["path"]).name
+                    self.assertIn(target, release.PACKAGES)
+                    package = tomllib.loads((root / "crates" / target / "Cargo.toml").read_text())
+                    self.assertEqual(dep["version"], package["package"]["version"])
+
+
 class PublishedSourceTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

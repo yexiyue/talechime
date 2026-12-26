@@ -5,18 +5,18 @@ resolver = "3"
 
 [workspace.dependencies]
 talechime-text = { path = "crates/talechime-text", version = "0.1.0" }
-talechime-kokoro = { path = "crates/kokoro", version = "0.1.0", default-features = false }
-talechime-protocol = { path = "crates/talechime-protocol" }
-talechime-cosyvoice3 = { path = "crates/cosyvoice3", version = "0.1.1", default-features = false }
+talechime-kokoro = { path = "crates/kokoro", version = "0.2.0", default-features = false }
+talechime-protocol = { path = "crates/talechime-protocol", version = "0.5.0" }
+talechime-cosyvoice3 = { path = "crates/cosyvoice3", version = "0.2.0", default-features = false }
 clap = { version = "4.6", features = ["derive"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 windows = { version = "0.54.0", default-features = false }
-talechime-moss-tts = { path = "crates/moss-tts", version = "0.2.0", default-features = false }
-talechime-omnivoice = { path = "crates/omnivoice", version = "0.1.1", default-features = false }
-talechime-voxcpm = { path = "crates/voxcpm", version = "0.2.0", default-features = false }
-talechime-indextts = { path = "crates/indextts", version = "0.1.1", default-features = false }
-talechime-qwen3-asr = { path = "crates/qwen3-asr", version = "0.1.2", default-features = false }
-talechime-qwen3-tts = { path = "crates/qwen3-tts", version = "0.4.1", default-features = false }
+talechime-moss-tts = { path = "crates/moss-tts", version = "0.3.0", default-features = false }
+talechime-omnivoice = { path = "crates/omnivoice", version = "0.2.0", default-features = false }
+talechime-voxcpm = { path = "crates/voxcpm", version = "0.3.0", default-features = false }
+talechime-indextts = { path = "crates/indextts", version = "0.2.0", default-features = false }
+talechime-qwen3-asr = { path = "crates/qwen3-asr", version = "0.2.0", default-features = false }
+talechime-qwen3-tts = { path = "crates/qwen3-tts", version = "0.5.0", default-features = false }
 candle-core = "=0.11.0"
 candle-nn = "=0.11.0"
 candle-transformers = "=0.11.0"
@@ -30,7 +30,7 @@ tokenizers = { version = "0.22.2", default-features = false }
 hound = "3.5"
 libc = "0.2"
 rubato = "0.16"
-talechime-core = { path = "crates/talechime-core", version = "0.6.0" }
+talechime-core = { path = "crates/talechime-core", version = "0.7.0" }
 rustfft = "6.4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
@@ -51,7 +51,7 @@ rodio = { version = "0.21.1", default-features = false, features = ["playback", 
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # HF Hub 下载客户端：缓存、端点与可选凭据由宿主显式传入，
 # 不继承 builder 的隐式环境配置；见 crates/talechime-backends/src/downloads.rs。
-hf-hub = { git = "https://github.com/yexiyue/hf-hub", rev = "52fc24bf0075c4fcf159a03b3de56f5c41121782", version = "1.0.0", default-features = false, features = ["rustls-tls"] }
+hf-hub = { package = "talechime-hf-hub", git = "https://github.com/yexiyue/hf-hub", rev = "91915bf8fc5b394352411ef6d839759d369e3f41", version = "=1.0.1", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
 serde_bytes = "0.11"
