@@ -58,6 +58,31 @@ pub fn designer(id: &str, downloads: &crate::downloads::Downloads) -> Option<Des
         .find(|engine| engine.id() == id)
 }
 
+pub(crate) fn design_manifests() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+        #[cfg(feature = "voxcpm")]
+        (
+            voxcpm::ID,
+            vec![crate::voxcpm::models::Model::Q8.manifest()],
+        ),
+        #[cfg(feature = "omnivoice")]
+        (omnivoice::ID, vec![crate::omnivoice::resources::MANIFEST]),
+        #[cfg(feature = "qwen")]
+        (
+            qwen::ID,
+            vec![crate::qwen::models::Model::Design17.manifest()],
+        ),
+        #[cfg(feature = "moss")]
+        (
+            moss::ID,
+            vec![
+                talechime_moss_tts::manifests::VOICE_DESIGN,
+                talechime_moss_tts::manifests::CODEC,
+            ],
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

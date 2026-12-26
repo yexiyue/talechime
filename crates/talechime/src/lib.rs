@@ -45,6 +45,7 @@ pub use talechime_backends::{PinnedFile, PinnedManifest, PinnedScan};
 pub use talechime_backends::{
     PrepareOptions, Registry, ResolvedModel, ResourceInventory, ResourceStatus,
 };
+pub use talechime_backends::{RemovalPlan, RemovalReport, RemovalTarget};
 #[cfg(feature = "transcription")]
 pub mod transcription;
 pub use talechime_core::design;

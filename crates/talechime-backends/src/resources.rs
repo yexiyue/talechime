@@ -4,6 +4,7 @@
 //! shared HF cache (see [`crate::downloads`]) and verify the pinned size and
 //! SHA-256. Local-conversion inputs also use explicit integrity checks.
 pub(crate) mod pinned;
+pub(crate) mod removal;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -12,7 +13,7 @@ use std::path::Path;
 use talechime_protocol::Event;
 use tokio::sync::mpsc;
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Resource {
     /// Logical name used by the model loader.
     pub path: String,

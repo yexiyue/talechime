@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-26
+
+- Reuse local transcription and speaker embedding sessions, expose style limits and freeze resource plans before downloading.
+- Preview and confirm removal of one model or its interrupted downloads. Keep shared dependencies and recheck the cache before unlinking files. Hosts must exclude active work and warn users about other Hub clients.
 
 - Coalesce download callback progress in a latest-value watch slot instead of dropping full-queue notifications. Forwarding belongs to the download future and flushes exact completion or last real bytes before return; disconnected progress consumers do not cancel the download.
 

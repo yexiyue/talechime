@@ -31,6 +31,14 @@ flowchart TD
     CORE --> AUDIO[播放 / 缓冲 / 原文检查点]
 ```
 
+### 手动回收一个模型
+
+宿主以 `RemovalTarget::Speech(backend, model)`、`Design(id)` 或 `Pinned(manifest)` 选择一个目标。向 `registry.removal_plan(target, &all_pinned).await` 传入全部自定义清单，包括选中的清单、分类器、转写和声线资源。SDK 自动加入编译进来的合成和设计清单，完全复用的设计入口与合成模型视为同一对象。清单必须来自可信目录，不能由前端传入路径。仅剩共享资源时合成目录的 `Registry::resource_status` 返回 `Missing`，仍按实际缺失量准备。可独立调用 `registry.has_removal_residue(target, &all_pinned).await` 检查缺失条目可归属的断点文件、孤立权重和上次删除遗留的快照链接。
+
+预览只读，无法确认归属或没有独占对象时拒绝。向用户展示生效缓存、目标、`reclaimable_bytes()` 和 `retained_bytes()`，并说明共享 Hub 的其他客户端可能受影响。字节数按文件长度估算，链接计零，实际磁盘空间还受稀疏文件、克隆与打开句柄影响。宿主保留原计划，确认前后排除相关排队、下载、校验和推理，卸载驻留实例。目录变动时用最新完整清单重新计划并核对 `fingerprint()`。
+
+调用 `registry.execute_removal(&plan).await` 时 SDK 在进程内串行复核，不提供跨进程排他。执行前错误不写入。开始后首次删除失败即停止，读取 `complete`、`removed_bytes` 和 `remaining_bytes`，重新盘点后可再次计划或准备。不会清空目录、清除应用数据或自动回滚。参见[资源归属决策](knowledge/decisions/model-resource-ownership.md)。
+
 ## 模块
 
 - `crates/talechime`：CLI、worker、模型准备与设备校准装配、音色命令。

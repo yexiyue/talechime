@@ -46,6 +46,7 @@ pub mod qwen;
 pub mod reference;
 mod resources;
 pub use resources::pinned::{PinnedFile, PinnedManifest, PinnedScan};
+pub use resources::removal::{RemovalPlan, RemovalReport, RemovalTarget};
 #[cfg(feature = "voxcpm")]
 pub mod voxcpm;
 

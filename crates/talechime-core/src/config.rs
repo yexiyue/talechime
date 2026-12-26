@@ -175,9 +175,7 @@ pub(crate) fn validate_style(
     if let Some(spec) = &capabilities.style_spec {
         spec.validate(style).map_err(ConfigError::Invalid)?;
     } else if style.chars().count() > 200 {
-        return Err(ConfigError::Invalid(
-            "style exceeds 200 characters".into(),
-        ));
+        return Err(ConfigError::Invalid("style exceeds 200 characters".into()));
     }
     Ok(())
 }

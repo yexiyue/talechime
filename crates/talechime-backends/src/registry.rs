@@ -42,19 +42,6 @@ trait ModelAdapter {
     fn available_devices(&self) -> Vec<Device>;
     fn revision(&self) -> &'static str;
     /// Fixed Hub manifests owned by this exact model, in inventory order.
-    #[cfg_attr(
-        not(any(
-            feature = "kokoro",
-            feature = "qwen",
-            feature = "voxcpm",
-            feature = "omnivoice",
-            feature = "cosyvoice3",
-            feature = "indextts",
-            feature = "moss",
-            test
-        )),
-        expect(dead_code, reason = "no model adapters are compiled")
-    )]
     fn manifests(&self) -> Vec<&'static str>;
     fn calibrates(&self) -> bool {
         true
@@ -497,7 +484,18 @@ impl Registry {
         model: Option<&str>,
     ) -> anyhow::Result<crate::resource_state::ResourceStatus> {
         let adapter = self.adapter(backend, model)?;
-        adapter.resource_status(&self.root, &self.downloads).await
+        let status = adapter.resource_status(&self.root, &self.downloads).await?;
+        if let crate::ResourceStatus::Partial { missing_bytes, .. } = status
+            && crate::resources::removal::only_shared(
+                self.downloads.cache_dir(),
+                backend,
+                adapter.id(),
+            )
+            .await?
+        {
+            return Ok(crate::ResourceStatus::Missing { missing_bytes });
+        }
+        Ok(status)
     }
 
     pub fn capabilities(&self, backend: &str) -> anyhow::Result<Capabilities> {
@@ -568,6 +566,15 @@ impl Registry {
             "no default synthesis backend is compiled; select an available backend explicitly"
         )
     }
+}
+
+pub(crate) fn speech_manifests()
+-> impl Iterator<Item = (&'static str, &'static str, Vec<&'static str>)> {
+    ADAPTERS.iter().flat_map(|registration| {
+        (registration.models)()
+            .into_iter()
+            .map(move |model| (registration.id, model.id(), model.manifests()))
+    })
 }
 
 #[cfg(test)]

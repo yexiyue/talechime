@@ -112,7 +112,7 @@ impl PinnedManifest {
         }
     }
 
-    fn entries(self) -> Vec<Resource> {
+    pub(super) fn entries(self) -> Vec<Resource> {
         self.files.iter().map(|&file| self.entry(file)).collect()
     }
 

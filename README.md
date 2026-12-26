@@ -8,7 +8,7 @@
 
 Talechime 是用 Rust 编写的本地语音合成与长文播放引擎。它提供命令行程序、可嵌入的 Rust 库，以及供阅读器调用的 JSON Lines worker。宿主负责获取正文、识别角色和绑定音色；Talechime 负责合成、播放、取消和按实际播放进度恢复。
 
-嵌入应用可按需启用单模型转写（`transcription`）和声线编码（`speaker-embedding`）。固定清单与设计资源计划见[架构与集成](docs/architecture.md)。
+嵌入应用可按需启用单模型转写（`transcription`）和声线编码（`speaker-embedding`）。Rust SDK 支持单模型删除预览与确认执行。固定清单、删除约束与设计资源计划见[架构与集成](docs/architecture.md)。
 
 当前工作区提供各后端的固定文本前端和模型能力；自动化与真实模型验证覆盖范围不同。Kokoro 英文神经后备的人工听感、CUDA 和发行包仍需验证；Nano 的漏读、年份连贯及音色问题尚待处理。
 

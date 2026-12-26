@@ -8,30 +8,20 @@ impl Registry {
 
     /// Freeze the exact missing files using this registry's download settings.
     pub async fn design_plan(&self, engine: &str) -> anyhow::Result<ResourcePlan> {
-        let (manifests, devices) = match engine {
+        let manifests = super::design_manifests()
+            .into_iter()
+            .find(|(id, _)| *id == engine)
+            .ok_or_else(|| anyhow::anyhow!("unknown design engine: {engine}"))?
+            .1;
+        let devices = match engine {
             #[cfg(feature = "voxcpm")]
-            super::voxcpm::ID => (
-                vec![crate::voxcpm::models::Model::Q8.manifest()],
-                super::voxcpm::devices(),
-            ),
+            super::voxcpm::ID => super::voxcpm::devices(),
             #[cfg(feature = "omnivoice")]
-            super::omnivoice::ID => (
-                vec![crate::omnivoice::resources::MANIFEST],
-                crate::omnivoice::available_devices(),
-            ),
+            super::omnivoice::ID => crate::omnivoice::available_devices(),
             #[cfg(feature = "qwen")]
-            super::qwen::ID => (
-                vec![crate::qwen::models::Model::Design17.manifest()],
-                crate::qwen::available_devices(),
-            ),
+            super::qwen::ID => crate::qwen::available_devices(),
             #[cfg(feature = "moss")]
-            super::moss::ID => (
-                vec![
-                    talechime_moss_tts::manifests::VOICE_DESIGN,
-                    talechime_moss_tts::manifests::CODEC,
-                ],
-                crate::moss::candle::available_devices(),
-            ),
+            super::moss::ID => crate::moss::candle::available_devices(),
             _ => anyhow::bail!("unknown design engine: {engine}"),
         };
         let plan = ResourcePlan::scan(engine, &manifests, self.downloads()).await?;
