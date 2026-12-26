@@ -56,7 +56,7 @@ async fn run() -> anyhow::Result<()> {
             bytes.len() <= 64 * 1024 * 1024,
             "clip grew beyond byte budget"
         );
-        let sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let sha256 = hex::encode(Sha256::digest(&bytes));
         ensure!(
             sha256 == case.sha256,
             "clip identity changed for {}",

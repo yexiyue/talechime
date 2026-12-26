@@ -6,9 +6,11 @@
 use super::{GenerateRequest, Model, Options, Outcome};
 use crate::{codec::Codec, weights::Weights};
 use anyhow::{Context, Result, ensure};
+use audioadapter_buffers::direct::InterleavedSlice;
 use candle_core::{DType, Device, Tensor};
 use rubato::{
-    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
+    Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType,
+    WindowFunction,
 };
 use std::{
     env,
@@ -413,17 +415,16 @@ fn load_reference(path: &Path) -> Result<Vec<f32>> {
     let ratio = 16_000.0 / spec.sample_rate as f64;
     let params = SincInterpolationParameters {
         sinc_len: 256,
-        f_cutoff: 0.95,
+        f_cutoff: Some(0.95),
         interpolation: SincInterpolationType::Linear,
         oversampling_factor: 256,
         window: WindowFunction::BlackmanHarris2,
     };
     let expected = (mono.len() as f64 * ratio).round() as usize;
-    let mut resampler = SincFixedIn::<f32>::new(ratio, 1.0, params, mono.len(), 1)?;
-    let delay = resampler.output_delay();
-    let mut output = resampler.process(&[mono], None)?.remove(0);
-    output.extend(resampler.process_partial::<Vec<f32>>(None, None)?.remove(0));
-    let output: Vec<_> = output.into_iter().skip(delay).take(expected).collect();
+    let input = InterleavedSlice::new(&mono, 1, mono.len())?;
+    let mut resampler = Async::<f32>::new_sinc(ratio, 1.0, &params, 1024, 1, FixedAsync::Input)?;
+    let mut output = resampler.process_all(&input, mono.len(), None)?.take_data();
+    output.truncate(expected);
     ensure!(output.len() == expected && output.iter().all(|value| value.is_finite()));
     Ok(output)
 }

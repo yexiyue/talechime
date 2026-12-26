@@ -258,7 +258,7 @@ mod tests {
         let tn = std::env::var_os("TALECHIME_COSY_WETEXT").expect("fixed WeText directory");
         let tokenizer =
             std::env::var_os("TALECHIME_COSY_TOKENIZER").expect("fixed model tokenizer");
-        let tokenizer = tokenizers::Tokenizer::from_file(Path::new(&tokenizer)).unwrap();
+        let tokenizer = tokenizers::from_file(Path::new(&tokenizer)).unwrap();
         let frontend = TextFrontend::load(Path::new(&tn)).unwrap();
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/text-frontend-oracle.json"
@@ -271,8 +271,9 @@ mod tests {
                 true,
                 |text| {
                     Ok(tokenizer
-                        .encode(text, false)
-                        .map_err(|error| candle_core::Error::Msg(error.to_string()))?
+                        .encode(text, &tokenizers::EncodeOptions::no_specials())
+                        .wait()
+                        .map_err(|error| candle_core::Error::Msg(error.to_string()))?[0]
                         .len())
                 },
                 &|| false,

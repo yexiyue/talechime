@@ -4,16 +4,13 @@
 //! the faithful official path or infer host/business entities such as characters.
 use crate::Trace;
 use candle_core::{Device, Result, Tensor};
-use ort::{
+use serde::Deserialize;
+use std::{collections::HashMap, path::Path};
+use talechime_ort::{
     session::{Session, builder::GraphOptimizationLevel},
     value::Tensor as OrtTensor,
 };
-use serde::Deserialize;
-use std::{collections::HashMap, path::Path};
-use tokenizers::{
-    Tokenizer, models::wordpiece::WordPiece, normalizers::bert::BertNormalizer,
-    pre_tokenizers::bert::BertPreTokenizer,
-};
+use tokenizers::Tokenizer;
 
 #[derive(Deserialize)]
 struct ContextData {
@@ -62,6 +59,21 @@ pub struct ContextModel {
     char_ids: HashMap<char, usize>,
 }
 
+fn bert_tokenizer(vocabulary: &str) -> Result<Tokenizer> {
+    let vocab: std::collections::HashMap<_, _> = vocabulary
+        .lines()
+        .enumerate()
+        .map(|(id, token)| (token, id))
+        .collect();
+    let config = serde_json::json!({
+        "version":"2.0",
+        "normalizer":{"type":"BertNormalizer","clean_text":true,"handle_chinese_chars":true,"strip_accents":true,"lowercase":true},
+        "pre_tokenizer":{"type":"BertPreTokenizer"},
+        "model":{"type":"WordPiece","unk_token":"[UNK]","continuing_subword_prefix":"##","max_input_chars_per_word":100,"vocab":vocab}
+    });
+    tokenizers::from_json(&config.to_string()).map_err(error)
+}
+
 fn error(e: impl std::fmt::Display) -> candle_core::Error {
     candle_core::Error::Msg(e.to_string())
 }
@@ -102,19 +114,12 @@ impl ContextModel {
         {
             candle_core::bail!("invalid contextual pronunciation label table");
         }
-        let path = vocabulary
-            .to_str()
-            .ok_or_else(|| error("invalid vocabulary path"))?;
-        let wordpiece = WordPiece::from_file(path)
-            .unk_token("[UNK]".into())
-            .build()
-            .map_err(error)?;
-        let mut tokenizer = Tokenizer::new(wordpiece);
-        tokenizer.with_normalizer(Some(BertNormalizer::new(true, true, Some(true), true)));
-        tokenizer.with_pre_tokenizer(Some(BertPreTokenizer));
-        let session = Session::builder()
+        let tokenizer = bert_tokenizer(&std::fs::read_to_string(vocabulary).map_err(error)?)?;
+        let session = talechime_ort::session_builder()
             .map_err(error)?
-            .with_execution_providers([ort::ep::CPU::default().build().error_on_failure()])
+            .with_execution_providers([talechime_ort::ep::CPU::default()
+                .build()
+                .error_on_failure()])
             .map_err(error)?
             .with_optimization_level(GraphOptimizationLevel::All)
             .map_err(error)?
@@ -156,8 +161,12 @@ impl ContextModel {
                 cursor += 1;
             }
             let word: String = text[start..cursor].iter().collect();
-            let encoded = self.tokenizer.encode(word.as_str(), false).map_err(error)?;
-            if encoded.get_ids().is_empty() {
+            let encoded = self
+                .tokenizer
+                .encode(word.as_str(), &tokenizers::EncodeOptions::no_specials())
+                .wait()
+                .map_err(error)?;
+            if encoded[0].ids().is_empty() {
                 let unknown = self
                     .tokenizer
                     .token_to_id("[UNK]")
@@ -166,11 +175,15 @@ impl ContextModel {
                 ids.push(i64::from(unknown));
             } else {
                 let mut position = start;
-                for (token, &id) in encoded.get_tokens().iter().zip(encoded.get_ids()) {
+                for &id in encoded[0].ids() {
+                    let token = self
+                        .tokenizer
+                        .id_to_token(id)
+                        .ok_or_else(|| error("unknown WordPiece id"))?;
                     let length = if token == "[UNK]" {
                         cursor - start
                     } else {
-                        token.strip_prefix("##").unwrap_or(token).chars().count()
+                        token.strip_prefix("##").unwrap_or(&token).chars().count()
                     };
                     let end = (position + length).min(cursor);
                     mapping[position..end].fill(Some(ids.len()));
@@ -312,7 +325,7 @@ impl ContextModel {
                     &Tensor::from_slice(&positions, batch.len(), &Device::Cpu)?,
                 );
             }
-            let output=self.session.run(ort::inputs![
+            let output=self.session.run(talechime_ort::inputs![
                 "input_ids"=>OrtTensor::from_array(([batch.len(),length],ids)).map_err(error)?,
                 "token_type_ids"=>OrtTensor::from_array(([batch.len(),length],types)).map_err(error)?,
                 "attention_mask"=>OrtTensor::from_array(([batch.len(),length],attention)).map_err(error)?,
@@ -364,4 +377,15 @@ impl ContextModel {
         }
         Ok(predictions)
     }
+}
+
+#[test]
+fn bert_normalizes_and_preserves_wordpiece_ids() {
+    let tokenizer = bert_tokenizer("[UNK]\na\n##b\n中\n").unwrap();
+    let encoded = tokenizer
+        .encode("ÁB中", &tokenizers::EncodeOptions::no_specials())
+        .wait()
+        .unwrap();
+    assert_eq!(encoded[0].ids(), &[1, 2, 3]);
+    assert_eq!(tokenizer.id_to_token(2).as_deref(), Some("##b"));
 }

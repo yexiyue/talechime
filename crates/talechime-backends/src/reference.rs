@@ -1,7 +1,4 @@
 //! Shared WAV validation and mono resampling for reference-based adapters.
-use rubato::{
-    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
-};
 use std::path::Path;
 /// The model owns the prompt format and revision. Replacing either input
 /// under the same voice ID invalidates both disk and in-memory prompts.
@@ -11,11 +8,12 @@ pub(crate) fn prompt_digest(path: &Path, transcript: &str) -> anyhow::Result<Str
     let mut hash = Sha256::new();
     hash.update((transcript.len() as u64).to_le_bytes());
     hash.update(transcript.as_bytes());
-    std::io::copy(
-        &mut std::fs::File::open(path.join("reference.wav"))?,
+    crate::resources::update_hash(
         &mut hash,
+        &mut std::fs::File::open(path.join("reference.wav"))?,
+        || false,
     )?;
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex::encode(hash.finalize()))
 }
 
 pub fn load(path: &Path, target_rate: u32) -> anyhow::Result<Vec<f32>> {
@@ -57,36 +55,7 @@ pub fn load(path: &Path, target_rate: u32) -> anyhow::Result<Vec<f32>> {
         mono.iter().all(|v| v.is_finite()) && mono.iter().any(|v| v.abs() > 0.0001),
         "reference WAV is invalid or silent after mono conversion"
     );
-    resample(mono, spec.sample_rate, target_rate)
-}
-
-fn resample(mono: Vec<f32>, sample_rate: u32, target_rate: u32) -> anyhow::Result<Vec<f32>> {
-    anyhow::ensure!(
-        mono.iter().all(|v| v.is_finite()) && mono.iter().any(|v| v.abs() > 0.0001),
-        "silent or invalid mono reference"
-    );
-    if sample_rate == target_rate {
-        return Ok(mono);
-    }
-    let ratio = target_rate as f64 / sample_rate as f64;
-    let params = SincInterpolationParameters {
-        sinc_len: 256,
-        f_cutoff: 0.95,
-        interpolation: SincInterpolationType::Linear,
-        oversampling_factor: 256,
-        window: WindowFunction::BlackmanHarris2,
-    };
-    let mut resampler = SincFixedIn::<f32>::new(ratio, 1.0, params, mono.len(), 1)?;
-    let delay = resampler.output_delay();
-    let length = (mono.len() as f64 * ratio).round() as usize;
-    let mut output = resampler.process(&[mono], None)?.remove(0);
-    output.extend(resampler.process_partial::<Vec<f32>>(None, None)?.remove(0));
-    let output: Vec<_> = output.into_iter().skip(delay).take(length).collect();
-    anyhow::ensure!(
-        output.len() == length && output.iter().all(|v| v.is_finite()),
-        "invalid resampled reference"
-    );
-    Ok(output)
+    crate::resample::interleaved(mono, 1, spec.sample_rate, target_rate, f64::round)
 }
 
 #[cfg(test)]

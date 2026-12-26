@@ -1,11 +1,11 @@
 use kaldi_fbank::{FbankOptions, OnlineFbank, WindowType};
-use ort::{
-    session::{RunOptions, Session},
-    value::Tensor,
-};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
+};
+use talechime_ort::{
+    session::{RunOptions, Session},
+    value::Tensor,
 };
 pub(super) struct SenseVoice {
     session: Session,
@@ -24,7 +24,7 @@ impl SenseVoice {
         threads: usize,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!((1..=32).contains(&threads), "invalid ASR threads");
-        let session = Session::builder()?
+        let session = talechime_ort::session_builder()?
             .with_intra_threads(threads)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?
             .with_inter_threads(1)
@@ -102,7 +102,7 @@ impl SenseVoice {
         anyhow::ensure!(!cancelled.load(Ordering::Relaxed), "ASR cancelled");
         // ORT's single bounded Run completes on its owner; no overlapping use of session.
         let output = self.session.run_with_options(
-            ort::inputs![
+            talechime_ort::inputs![
                 "x"=>Tensor::from_array(([1,length,dim],features))?,
                 "x_length"=>Tensor::from_array(([1],vec![length as i32]))?,
                 "language"=>Tensor::from_array(([1],vec![self.language]))?,

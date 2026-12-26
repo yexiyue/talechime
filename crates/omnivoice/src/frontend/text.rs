@@ -44,45 +44,25 @@ pub fn combine_text(text: &str, ref_text: Option<&str>) -> String {
 }
 
 pub fn tokenize_with_nonverbal_tags(tokenizer: &Tokenizer, text: &str) -> Result<Vec<u32>> {
-    let mut ids = Vec::new();
-    let mut last_end = 0;
-    let mut found_tag = false;
-
+    let mut pieces = Vec::new();
+    let mut cursor = 0;
     for matched in nonverbal_tag_regex().find_iter(text) {
-        found_tag = true;
-        if matched.start() > last_end {
-            ids.extend(
-                tokenizer
-                    .encode(&text[last_end..matched.start()], false)?
-                    .get_ids()
-                    .iter()
-                    .copied(),
-            );
+        if cursor < matched.start() {
+            pieces.push(&text[cursor..matched.start()]);
         }
-        ids.extend(
-            tokenizer
-                .encode(matched.as_str(), false)?
-                .get_ids()
-                .iter()
-                .copied(),
-        );
-        last_end = matched.end();
+        pieces.push(matched.as_str());
+        cursor = matched.end();
     }
-
-    if !found_tag {
-        return Ok(tokenizer.encode(text, false)?.get_ids().to_vec());
+    if cursor < text.len() || pieces.is_empty() {
+        pieces.push(&text[cursor..]);
     }
-
-    if last_end < text.len() {
-        ids.extend(
-            tokenizer
-                .encode(&text[last_end..], false)?
-                .get_ids()
-                .iter()
-                .copied(),
-        );
-    }
-    Ok(ids)
+    let encodings = tokenizer
+        .encode(pieces, &tokenizers::EncodeOptions::no_specials())
+        .wait()?;
+    Ok(encodings
+        .iter()
+        .flat_map(|encoding| encoding.ids().iter().copied())
+        .collect())
 }
 
 pub fn chunk_text_punctuation(

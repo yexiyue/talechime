@@ -13,7 +13,7 @@ pub struct Handler {
 }
 
 #[cfg(windows)]
-unsafe extern "system" fn signal(event: u32) -> windows::Win32::Foundation::BOOL {
+unsafe extern "system" fn signal(event: u32) -> windows::core::BOOL {
     use windows::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT};
     if matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
         REQUESTED.store(true, Ordering::Release);

@@ -1,6 +1,6 @@
 //! Upstream temperature, repetition penalty, top-k and nucleus sampling.
 use candle_core::{DType, Tensor};
-use rand::{Rng, rngs::StdRng};
+use rand::{RngExt, rngs::StdRng};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy)]

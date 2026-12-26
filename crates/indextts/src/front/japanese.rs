@@ -29,7 +29,7 @@ impl JapaneseFrontend {
             }
             hash.update(&buffer[..size]);
         }
-        if format!("{:x}", hash.finalize()) != DICTIONARY_SHA256 {
+        if hex::encode(hash.finalize()) != DICTIONARY_SHA256 {
             bail!("IndexTTS Japanese dictionary identity mismatch; prepare the fixed resource");
         }
         let dictionary = vibrato::Dictionary::read(File::open(path)?)

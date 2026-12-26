@@ -61,7 +61,7 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let payload = Arc::new((0..SIZE).map(|i| (i % 251) as u8).collect::<Vec<_>>());
-        let hash = format!("{:x}", Sha256::digest(&*payload));
+        let hash = hex::encode(Sha256::digest(&*payload));
         let ranges = Arc::new(Mutex::new(Vec::new()));
         let captures = ranges.clone();
         let body = payload.clone();
@@ -156,7 +156,7 @@ async fn fetch(
     payload: &[u8],
     progress: FileProgressBridge,
 ) -> anyhow::Result<std::path::PathBuf> {
-    let hash = format!("{:x}", Sha256::digest(payload));
+    let hash = hex::encode(Sha256::digest(payload));
     client
         .ensure_resource(
             HubResource {

@@ -12,7 +12,7 @@ use std::{
 pub const VERSION: &str = "talechime/performance/1";
 
 pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 pub fn file_digest(path: &Path) -> anyhow::Result<String> {
@@ -26,7 +26,7 @@ pub fn file_digest(path: &Path) -> anyhow::Result<String> {
         }
         hash.update(&buffer[..n]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex::encode(hash.finalize()))
 }
 
 /// Paths in evidence are portable relative paths. Existing symlinks cannot escape root.

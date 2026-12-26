@@ -8,7 +8,7 @@
 //!   inputs.
 
 use candle_core::{Device, Result, Tensor};
-use ort::{
+use talechime_ort::{
     session::{RunOptions, Session, builder::GraphOptimizationLevel},
     value::Tensor as OrtTensor,
 };
@@ -23,8 +23,8 @@ pub struct FrontendOnnx {
     run: RunOptions,
 }
 
-fn open(path: &std::path::Path, threads: usize) -> ort::Result<Session> {
-    Session::builder()?
+fn open(path: &std::path::Path, threads: usize) -> talechime_ort::Result<Session> {
+    talechime_ort::session_builder()?
         .with_optimization_level(GraphOptimizationLevel::All)?
         .with_intra_threads(threads)?
         .commit_from_file(path)
@@ -71,7 +71,7 @@ impl FrontendOnnx {
         let outputs = self
             .speech_tokenizer
             .run_with_options(
-                ort::inputs![
+                talechime_ort::inputs![
                     "feats" => OrtTensor::from_array(([1, 128, t], flat))
                         .map_err(|e| candle_core::Error::Msg(e.to_string()))?,
                     "feats_length" => OrtTensor::from_array(([1], vec![t as i32]))
@@ -112,7 +112,7 @@ impl FrontendOnnx {
         let outputs = self
             .campplus
             .run_with_options(
-                ort::inputs![
+                talechime_ort::inputs![
                     OrtTensor::from_array(([1, t, d], v))
                         .map_err(|e| candle_core::Error::Msg(e.to_string()))?
                 ],
@@ -157,7 +157,7 @@ impl EstimatorOnnx {
         let outputs = self
             .session
             .run_with_options(
-                ort::inputs![
+                talechime_ort::inputs![
                     "x" => OrtTensor::from_array((x.dims(), to_vec(x)?))
                         .map_err(|e| candle_core::Error::Msg(e.to_string()))?,
                     "mask" => OrtTensor::from_array((mask.dims(), to_vec(mask)?))

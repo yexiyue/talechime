@@ -7,7 +7,7 @@ macOS. Do not enable both through `--all-features`.
 > Legacy `tools/tts` scripts mentioned here were removed on 2026-10-20. Retrieve historical scripts from Git revision `e591c94`; their paths below describe provenance or historical reproduction, not current executable entry points.
 
 The computation library reads the current Q8_0 BaseLM and F16 Acoustic GGUF
-without converting or downloading model weights. It shares Candle 0.11.0 with
+without converting or downloading model weights. It shares Candle 0.11.1 with
 the workspace and performs inference without Python, Burn or llama.cpp.
 The production `voxcpm` adapter uses this library following explicit user approval
 of staged integration. Strict numerical acceptance is still incomplete; failed

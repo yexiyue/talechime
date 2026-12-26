@@ -21,7 +21,7 @@ pub(super) enum Model {
 struct Request {
     audio: Arc<ReadbackAudio>,
     cancelled: Arc<AtomicBool>,
-    run: Arc<ort::session::RunOptions>,
+    run: Arc<talechime_ort::session::RunOptions>,
     _completion: Completion,
     result: oneshot::Sender<Result<talechime_core::verification::Transcript, VerificationError>>,
 }
@@ -44,7 +44,7 @@ impl Drop for Completion {
         self.0.send_replace(true);
     }
 }
-struct Cancel(Arc<AtomicBool>, Arc<ort::session::RunOptions>);
+struct Cancel(Arc<AtomicBool>, Arc<talechime_ort::session::RunOptions>);
 impl Drop for Cancel {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
@@ -64,7 +64,7 @@ impl Recognizer for Owner {
         let future = Box::pin(async move {
             let cancelled = Arc::new(AtomicBool::new(false));
             let run = Arc::new(
-                ort::session::RunOptions::new()
+                talechime_ort::session::RunOptions::new()
                     .map_err(|e| VerificationError::Recognition(e.to_string()))?,
             );
             let _guard = Cancel(cancelled.clone(), run.clone());
@@ -192,30 +192,5 @@ fn mono_16k(audio: &ReadbackAudio) -> anyhow::Result<Vec<f32>> {
         .chunks_exact(audio.channels as usize)
         .map(|x| x.iter().sum::<f32>() / audio.channels as f32)
         .collect();
-    if audio.sample_rate == 16000 {
-        return Ok(mono);
-    }
-    use rubato::{
-        Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
-    };
-    let parameters = SincInterpolationParameters {
-        sinc_len: 256,
-        f_cutoff: 0.95,
-        interpolation: SincInterpolationType::Linear,
-        oversampling_factor: 256,
-        window: WindowFunction::BlackmanHarris2,
-    };
-    let mut resampler = SincFixedIn::<f32>::new(
-        16000.0 / audio.sample_rate as f64,
-        2.0,
-        parameters,
-        mono.len(),
-        1,
-    )?;
-    let delay = resampler.output_delay();
-    let frames = (mono.len() as u64 * 16000).div_ceil(audio.sample_rate as u64) as usize;
-    let mut output = resampler.process(&[mono], None)?.remove(0);
-    output.extend(resampler.process_partial::<Vec<f32>>(None, None)?.remove(0));
-    anyhow::ensure!(output.len() >= delay + frames, "incomplete resampling");
-    Ok(output[delay..delay + frames].to_vec())
+    crate::resample::interleaved(mono, 1, audio.sample_rate, 16000, f64::ceil)
 }

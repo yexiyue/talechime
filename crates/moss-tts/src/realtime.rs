@@ -99,7 +99,7 @@ impl RealtimeModel {
         let backbone = Transformer::load(&cfg.language_config, vb.pp("language_model"), true)?;
         let depth = Transformer::load(&cfg.local_config, vb.pp("local_transformer.model"), true)?;
         let tokenizer =
-            Tokenizer::from_file(tokenizer_path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            tokenizers::from_file(tokenizer_path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         Ok(Self {
             cfg,
             tokenizer,
@@ -114,9 +114,10 @@ impl RealtimeModel {
     fn text(&self, text: &str) -> anyhow::Result<Vec<u32>> {
         let encoding = self
             .tokenizer
-            .encode(text, false)
+            .encode(text, &tokenizers::EncodeOptions::no_specials())
+            .wait()
             .map_err(|error| anyhow::anyhow!(error.to_string()))?;
-        let ids = encoding.get_ids().to_vec();
+        let ids = encoding[0].ids().to_vec();
         if std::env::var("TALECHIME_TEXT_DIAGNOSTICS").is_ok_and(|value| value == "1") {
             eprintln!(
                 "TALECHIME_TEXT_DIAGNOSTIC {}",

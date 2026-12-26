@@ -90,22 +90,21 @@ pub fn key(component: &str, revision: &str) -> String {
 fn runtime_info() -> String {
     let versions: Vec<String> = vec![
         #[cfg(feature = "asr")]
-        format!("{:?}", ort::info()),
+        format!("{:?}", talechime_ort::info()),
         #[cfg(any(
             feature = "qwen",
             feature = "voxcpm",
             feature = "omnivoice",
             feature = "moss"
         ))]
-        "candle-0.11.0:local-v1".into(),
+        "candle-0.11.1:local-v1".into(),
     ];
     versions.join(";")
 }
 fn path(root: &Path, component: &str, key: &str) -> PathBuf {
-    use sha2::{Digest, Sha256};
     root.join(format!(
-        "calibration-{component}-{:x}.json",
-        Sha256::digest(key.as_bytes())
+        "calibration-{component}-{}.json",
+        talechime_protocol::text_hash(key)
     ))
 }
 pub fn cached_for(root: &Path, component: &str, key: &str, available: &[Device]) -> Option<Record> {

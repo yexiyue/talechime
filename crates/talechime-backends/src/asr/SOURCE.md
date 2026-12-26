@@ -11,8 +11,8 @@ The downloaded LICENSE points to the independent FunASR model agreement;
 SenseVoice source MIT does not relicense these model weights.
 
 Frontend contract was checked against the sherpa-onnx Python spike
-(see spike record for package versions and comparison). Runtime uses kaldi-fbank 0.1.0 (Apache-2.0), ORT rc.13 pinned by
-workspace, and rubato 0.16.2 for resampling; no sherpa C++ library is linked.
+(see spike record for package versions and comparison). Runtime uses kaldi-fbank 0.3.0 (Apache-2.0), ORT rc.15 pinned by
+workspace, and rubato 5.1.1 for resampling; no sherpa C++ library is linked.
 The fixed fbank-golden.json was generated with kaldi-native-fbank 1.22.3 from
 640 integer sawtooth samples ((i * 37) % 32768 - 16384), 16kHz/80 bins,
 Hamming/dither=0/snip_edges=true/high_freq=0. It contains no user recording.

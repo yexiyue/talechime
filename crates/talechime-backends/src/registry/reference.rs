@@ -65,9 +65,9 @@ impl ReferenceEntry {
             );
             let mut file = File::open(path)?;
             hash.update(file.metadata()?.len().to_le_bytes());
-            std::io::copy(&mut file, &mut hash)?;
+            crate::resources::update_hash(&mut hash, &mut file, || false)?;
         }
-        Ok(format!("{:x}", hash.finalize()))
+        Ok(hex::encode(hash.finalize()))
     }
     fn ownership(&self) -> anyhow::Result<Materialization> {
         let marker = self.marker();

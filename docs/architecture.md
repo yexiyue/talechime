@@ -45,6 +45,7 @@ flowchart TD
 - `crates/talechime-protocol`：协议 v7、配置、能力、来源身份与 UTF-8 范围，不链接音频和模型。
 - `crates/talechime-cloud-tts`：独立云 TTS 客户端，当前为实验性 Fish HTTP 合成和音色 API；不依赖本地模型、播放器或宿主业务类型，不自动接入现有播放会话。
 - `crates/talechime-core`：Backend / Playback 接口、会话、背压、音频预算、实际播放进度、配置和检查点。
+- `crates/talechime-ort`：持有唯一的进程级 ONNX Runtime 环境，按需创建会话构建器。模型实例与取消控制仍由各后端管理。
 - `crates/talechime-backends`：Registry、资源清单、参考音频、设备与具体模型适配。
 - `crates/{qwen3-tts,moss-tts,voxcpm,omnivoice,cosyvoice3,indextts,kokoro}`：模型计算；发布包名统一加 `talechime-` 前缀，目录保留短名，Rust 导入名统一使用 `talechime_` 前缀。
 - VoxCPM 原生 C++ 开发对照已退役；生产适配器使用 Candle，[归档来源](legal/retired-voxcpm-native/README.md)保留旧源码恢复说明。
@@ -258,7 +259,7 @@ Kokoro g2pW、CosyVoice3 和 IndexTTS 的运行时资源均通过固定 Hub 成�
 
 `ResolvedModel::revision()` 标识所选模型的固定资源/推理版本，
 `text_semantics_revision()` 另行标识本批文本及语言条件算法（当前
-`official-backend-text-v3`）。宿主复用已保存音频时须同时冻结和比较这两个值；
+`official-backend-text-v4`）。宿主复用已保存音频时须同时冻结和比较这两个值；
 仅模型名或权重提交不能识别 Qwen Auto、Omni 自动语言及 Kokoro OOV 等代码行为变化。
 引擎的执行缓存身份也包含算法字段。共享算法版本保守使旧算法身份失效，
 权重目录仍按实际资源身份复用；此 API 不自动迁移宿主任务或改写旧声音。

@@ -229,7 +229,7 @@ pub(super) fn copy_checked(
         writer.write_all(&buffer[..n])?;
     }
     writer.flush()?;
-    if count != a.wav_bytes() || format!("{:x}", hash.finalize()) != a.fingerprint() {
+    if count != a.wav_bytes() || hex::encode(hash.finalize()) != a.fingerprint() {
         return Err(Error::ContentMismatch);
     }
     let duration = asset::validate_wav_with(File::open(writer.path())?, || control.check())?;

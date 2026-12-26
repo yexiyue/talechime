@@ -284,22 +284,24 @@ impl CosyVoice3 {
     /// Count actual model tokens for the official frontend's grouping policy.
     pub fn text_token_count(&self, text: &str) -> Result<usize> {
         self.tokenizer
-            .encode(text, false)
-            .map(|encoding| encoding.len())
+            .encode(text, &tokenizers::EncodeOptions::no_specials())
+            .wait()
+            .map(|encoding| encoding[0].len())
             .map_err(|error| candle_core::Error::Msg(format!("tokenize: {error}")))
     }
     fn encode(&self, text: &str) -> Result<Vec<u32>> {
         let enc = self
             .tokenizer
-            .encode(text, false)
+            .encode(text, &tokenizers::EncodeOptions::no_specials())
+            .wait()
             .map_err(|e| candle_core::Error::Msg(format!("tokenize: {e}")))?;
         if std::env::var("TALECHIME_TEXT_DIAGNOSTICS").is_ok_and(|value| value == "1") {
             eprintln!(
                 "TALECHIME_TEXT_DIAGNOSTIC {}",
-                serde_json::json!({"backend":"cosyvoice3","phase":"text_tokens","execution_text":text,"tokens":enc.get_ids()})
+                serde_json::json!({"backend":"cosyvoice3","phase":"text_tokens","execution_text":text,"tokens":enc[0].ids()})
             );
         }
-        Ok(enc.get_ids().to_vec())
+        Ok(enc[0].ids().to_vec())
     }
 }
 
@@ -382,7 +384,7 @@ fn llm_conditioning<'a>(
 }
 
 fn load_tokenizer(path: &std::path::Path) -> std::io::Result<tokenizers::Tokenizer> {
-    let tokenizer = tokenizers::Tokenizer::from_file(path)
+    let tokenizer = tokenizers::from_file(path)
         .map_err(|e| std::io::Error::other(format!("load tokenizer.json: {e}")))?;
     if tokenizer.token_to_id("<|endofprompt|>") != Some(151646) {
         return Err(std::io::Error::other(

@@ -463,7 +463,7 @@ fn scan(
         files,
         reclaimable,
         retained,
-        fingerprint: format!("{:x}", digest.finalize()),
+        fingerprint: hex::encode(digest.finalize()),
     })
 }
 

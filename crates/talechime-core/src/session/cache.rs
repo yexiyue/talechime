@@ -82,7 +82,7 @@ impl ChapterCache {
             })).collect::<Vec<_>>(),
         })
         .to_string();
-        format!("{:x}", Sha256::digest(canonical.as_bytes()))
+        hex::encode(Sha256::digest(canonical.as_bytes()))
     }
 
     pub(crate) fn publish_path(&self, key: &str) -> PathBuf {

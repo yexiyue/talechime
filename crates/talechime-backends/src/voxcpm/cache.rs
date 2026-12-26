@@ -47,12 +47,12 @@ impl Cache {
         let path = store.path(voice)?;
         let wav = path.join("reference.wav");
         let identity = Identity {
-            implementation: "voxcpm-candle-0.11.0-v1".into(),
+            implementation: "voxcpm-candle-0.11.1-v1".into(),
             model: variant.id().into(),
             revision: variant.revision().into(),
-            weights: format!("{:x}", Sha256::digest(variant.manifest().as_bytes())),
+            weights: hex::encode(Sha256::digest(variant.manifest().as_bytes())),
             precision: format!("{:?}", variant.dtype(device)).to_lowercase(),
-            wav: format!("{:x}", Sha256::digest(std::fs::read(&wav)?)),
+            wav: hex::encode(Sha256::digest(std::fs::read(&wav)?)),
             transcript: Some(record.transcript),
         };
         anyhow::ensure!(!cancel(), "reference encoding cancelled");

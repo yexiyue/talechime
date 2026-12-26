@@ -54,7 +54,10 @@ pub(super) fn read(
     let mut names = HashSet::new();
     for i in 0..archive.len() {
         let entry = archive.by_index(i).map_err(invalid)?;
-        if entry.is_dir() || entry.is_symlink() || !names.insert(entry.name().to_owned()) {
+        if entry.is_dir()
+            || entry.is_symlink()
+            || !names.insert(entry.name().map_err(invalid)?.into_owned())
+        {
             return Err(Error::InvalidPackage(
                 "duplicate or non-file archive entry".into(),
             ));

@@ -23,5 +23,13 @@ pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// SHA-256 of the exact UTF-8 snapshot, before any speech normalization.
 pub fn text_hash(text: &str) -> String {
     use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(text.as_bytes()))
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+#[test]
+fn text_hash_preserves_lowercase_hex_and_leading_zeroes() {
+    assert_eq!(
+        text_hash("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
 }

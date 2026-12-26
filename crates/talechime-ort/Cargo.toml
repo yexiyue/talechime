@@ -1,0 +1,11 @@
+[package]
+name = "talechime-ort"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "Apache-2.0"
+description = "Shared ONNX Runtime environment for TaleChime model sessions"
+repository = "https://github.com/yexiyue/talechime"
+
+[dependencies]
+ort.workspace = true

@@ -66,7 +66,7 @@ pub fn pack(report: &Path, output: &Path) -> anyhow::Result<()> {
                 bytes += n as u64;
             }
             ensure!(
-                bytes == artifact.bytes && format!("{:x}", hash.finalize()) == artifact.sha256,
+                bytes == artifact.bytes && hex::encode(hash.finalize()) == artifact.sha256,
                 "archive asset changed during export"
             );
         }

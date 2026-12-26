@@ -2,10 +2,11 @@
 //!
 //! Provides high-quality resampling for converting between different sample rates.
 
-use anyhow::{Context, Result};
+use anyhow::{Result, ensure};
+use audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{
     Async, FixedAsync, PolynomialDegree, Resampler as RubatoResampler, SincInterpolationParameters,
-    SincInterpolationType, WindowFunction, audioadapter::Adapter,
+    SincInterpolationType, WindowFunction,
 };
 
 use super::AudioBuffer;
@@ -35,127 +36,43 @@ impl Resampler {
 
     /// Resample audio to a target sample rate
     pub fn resample(&self, audio: &AudioBuffer, target_rate: u32) -> Result<AudioBuffer> {
-        if audio.sample_rate == target_rate {
-            return Ok(audio.clone());
+        ensure!(
+            audio.sample_rate > 0 && target_rate > 0,
+            "invalid sample rate"
+        );
+        if audio.sample_rate == target_rate || audio.samples.is_empty() {
+            return Ok(AudioBuffer::new(audio.samples.clone(), target_rate));
         }
-
         let ratio = target_rate as f64 / audio.sample_rate as f64;
-
-        if matches!(self.quality, ResampleQuality::Fast) {
-            self.resample_fast(audio, target_rate, ratio)
-        } else {
-            self.resample_sinc(audio, target_rate, ratio)
-        }
-    }
-
-    /// Fast polynomial resampling
-    fn resample_fast(
-        &self,
-        audio: &AudioBuffer,
-        target_rate: u32,
-        ratio: f64,
-    ) -> Result<AudioBuffer> {
-        let chunk_size = 1024;
-
-        let mut resampler = Async::<f32>::new_poly(
-            ratio,
-            1.0,
-            PolynomialDegree::Cubic,
-            chunk_size,
-            1, // mono
-            FixedAsync::Input,
-        )
-        .context("Failed to create fast resampler")?;
-
-        let output = self.process_chunks(&mut resampler, &audio.samples, chunk_size)?;
-        Ok(AudioBuffer::new(output, target_rate))
-    }
-
-    /// High-quality sinc resampling
-    fn resample_sinc(
-        &self,
-        audio: &AudioBuffer,
-        target_rate: u32,
-        ratio: f64,
-    ) -> Result<AudioBuffer> {
-        let chunk_size = 1024;
-
-        let params = SincInterpolationParameters {
-            sinc_len: if matches!(self.quality, ResampleQuality::High) {
-                256
-            } else {
-                128
-            },
-            f_cutoff: 0.95,
-            interpolation: SincInterpolationType::Linear,
-            oversampling_factor: if matches!(self.quality, ResampleQuality::High) {
-                256
-            } else {
-                128
-            },
-            window: WindowFunction::BlackmanHarris2,
-        };
-
-        let mut resampler = Async::<f32>::new_sinc(
-            ratio,
-            1.0,
-            &params,
-            chunk_size,
-            1, // mono
-            FixedAsync::Input,
-        )
-        .context("Failed to create sinc resampler")?;
-
-        let output = self.process_chunks(&mut resampler, &audio.samples, chunk_size)?;
-        Ok(AudioBuffer::new(output, target_rate))
-    }
-
-    /// Process audio in chunks through the resampler
-    fn process_chunks<R: RubatoResampler<f32>>(
-        &self,
-        resampler: &mut R,
-        samples: &[f32],
-        chunk_size: usize,
-    ) -> Result<Vec<f32>> {
-        use audioadapter_buffers::direct::SequentialSliceOfVecs;
-
-        let mut output = Vec::new();
-        let mut pos = 0;
-
-        while pos < samples.len() {
-            let end = (pos + chunk_size).min(samples.len());
-            let chunk = &samples[pos..end];
-
-            // Pad last chunk if needed
-            let padded;
-            let data: Vec<f32> = if chunk.len() < chunk_size {
-                padded = {
-                    let mut p = chunk.to_vec();
-                    p.resize(chunk_size, 0.0);
-                    p
+        let mut resampler = match self.quality {
+            ResampleQuality::Fast => Async::<f32>::new_poly(
+                ratio,
+                1.0,
+                PolynomialDegree::Cubic,
+                1024,
+                1,
+                FixedAsync::Input,
+            )?,
+            ResampleQuality::Normal | ResampleQuality::High => {
+                let size = if matches!(self.quality, ResampleQuality::High) {
+                    256
+                } else {
+                    128
                 };
-                padded.clone()
-            } else {
-                chunk.to_vec()
-            };
-
-            let input_vecs = vec![data];
-            let input = SequentialSliceOfVecs::new(&input_vecs, 1, chunk_size)
-                .context("Failed to create input adapter")?;
-
-            let result = resampler
-                .process(&input, 0, None)
-                .context("Resampling failed")?;
-
-            let frames = result.frames();
-            for i in 0..frames {
-                output.push(result.read_sample(0, i).unwrap_or(0.0));
+                let params = SincInterpolationParameters {
+                    sinc_len: size,
+                    f_cutoff: Some(0.95),
+                    interpolation: SincInterpolationType::Linear,
+                    oversampling_factor: size,
+                    window: WindowFunction::BlackmanHarris2,
+                };
+                Async::<f32>::new_sinc(ratio, 1.0, &params, 1024, 1, FixedAsync::Input)?
             }
-
-            pos += chunk_size;
-        }
-
-        Ok(output)
+        };
+        let frames = audio.samples.len();
+        let input = InterleavedSlice::new(&audio.samples, 1, frames)?;
+        let output = resampler.process_all(&input, frames, None)?.take_data();
+        Ok(AudioBuffer::new(output, target_rate))
     }
 }
 
@@ -208,8 +125,7 @@ mod tests {
         let audio = AudioBuffer::new(vec![0.0; 4800], 48000);
         let result = resample(&audio, 24000).unwrap();
         assert_eq!(result.sample_rate, 24000);
-        // Should be approximately half the samples
-        assert!(result.len() > 2000 && result.len() < 3000);
+        assert_eq!(result.len(), 2400);
     }
 
     #[test]
@@ -218,8 +134,7 @@ mod tests {
         let audio = AudioBuffer::new(vec![0.0; 1600], 16000);
         let result = resample(&audio, 24000).unwrap();
         assert_eq!(result.sample_rate, 24000);
-        // Should be approximately 1.5x the samples (padding may add extra)
-        assert!(result.len() > 2000 && result.len() < 4000);
+        assert_eq!(result.len(), 2400);
     }
 
     #[test]
@@ -271,7 +186,7 @@ mod tests {
     fn test_resample_empty_audio() {
         let audio = AudioBuffer::new(vec![], 24000);
         let result = resample(&audio, 48000).unwrap();
-        // Should handle empty gracefully
+        assert!(result.samples.is_empty());
         assert_eq!(result.sample_rate, 48000);
     }
 
@@ -280,5 +195,7 @@ mod tests {
         let audio = AudioBuffer::new(vec![0.5, -0.5], 24000);
         let result = resample(&audio, 48000).unwrap();
         assert_eq!(result.sample_rate, 48000);
+        assert_eq!(result.len(), 4);
+        assert!(result.samples.iter().any(|s| s.abs() > 0.1));
     }
 }

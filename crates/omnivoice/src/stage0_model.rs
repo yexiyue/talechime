@@ -10,7 +10,7 @@ use std::{
 
 use candle_core::{DType, Device, IndexOp, Module, Tensor, quantized::QMatMul};
 use candle_nn::{Embedding, Linear, VarBuilder};
-use rand::{Rng, SeedableRng, rngs::StdRng};
+use rand::{Rng, RngExt, SeedableRng, rngs::StdRng};
 use safetensors::SafeTensors;
 use serde::Deserialize;
 

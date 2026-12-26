@@ -46,7 +46,7 @@ cargo run --locked -p talechime-core --example plan_session -- --after-chapter
 
 此次重构移除 `NovelTTS`、`ChapterTTS`、`Player` 和无界音频 queue API，不再公开 Kokoro 或 rodio 类型。使用 `backend::Backend`、`player::Playback` 和 `session::SessionManager`；位置为 `TextRange` 原文 UTF-8 字节范围，结束原因是 completed/cancelled/failed。示例见 `../talechime-backends/examples/moss.rs`。
 
-核心不包含模型 feature 或推理依赖；音频输出使用 rodio 0.21.1。MOSS 与 GPU 模型适配器及固定 ort 版本位于 talechime-backends。Backend::stream 是统一接口，输出 PCM 块和显式 End；synthesize 仅是离线收集辅助方法。分段由后端提供，核心拥有原文范围、缓冲预算、取消和实际播放完成检查点。
+核心不包含模型 feature 或推理依赖；音频输出使用 rodio 0.23.0。MOSS 与 GPU 模型适配器及固定 ort 版本位于 talechime-backends。Backend::stream 是统一接口，输出 PCM 块和显式 End；synthesize 仅是离线收集辅助方法。分段由后端提供，核心拥有原文范围、缓冲预算、取消和实际播放完成检查点。
 
 `SessionManager` 和播放器运行于 Tokio LocalSet。设备只归播放线程，模型由专用推理线程构建、使用和销毁；线程之间只传拥有所有权的正文与 PCM。暂停停止消费；预取和播放受 30 秒、16 MiB 音频预算约束，播放消费后归还额度。模型推理自身的临时工作内存不属于音频队列预算。单个 PCM 块超过预算会失败；流式段可超过总预算，播放消耗后继续生成，不静默截断。
 

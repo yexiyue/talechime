@@ -22,7 +22,7 @@ mod reference_tests;
 mod spectral;
 
 use candle_core::{DType, Device, Result, Tensor};
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashMap},

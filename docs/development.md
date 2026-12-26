@@ -9,7 +9,7 @@ Rust 性能开发入口、Windows 资源准备命令、任务复用及 Mac 接�
 
 ## 工具链
 
-Rust 2024，一般 crate 声明最低 Rust 1.89；启用 Kokoro 需要 Rust 1.92 或更新。当前 stable 验证不等于最低版本实机验收。Linux 安装 `libasound2-dev libssl-dev pkg-config`。CUDA 可选构建需要匹配 Toolkit；显式设备不可用时不能静默替代。ORT 固定 rc.13，Candle core/nn/transformers 固定 0.11.0；保持 Windows 动态 CRT。
+Rust 2024，工作区统一使用 Rust 1.99+。Linux 安装 `libasound2-dev libssl-dev pkg-config`。CUDA 可选构建需要匹配 Toolkit；显式设备不可用时不能静默替代。ORT 固定 rc.15，Candle core/nn/transformers 固定 0.11.1；保持 Windows 动态 CRT。
 
 TTS 热路径修改先按 [性能优化方法](knowledge/tts-performance.md) 固定基线与输出门禁。
 优化保留不设默认的整链改善百分比；可保留有可信局部显著收益的改动，组合后再测整链，
@@ -175,7 +175,7 @@ cargo-dist 0.32.0 只有一份 Cargo feature 列表，`dist-workspace.toml` 的�
 
 协议库单独发布 `talechime-protocol-v*` 标签到 crates.io，应用标签使用 `talechime-v*`。CARGO_REGISTRY_TOKEN 与 HOMEBREW_TAP_TOKEN 由 GitHub Secrets 管理；Homebrew 发布到 yexiyue/homebrew-tap。正式应用标签需发布时再创建，普通验证不下载模型、不代替试听。
 
-GNU release runner 为 Ubuntu 24.04，最低 glibc 2.39，ORT 1.28 预编译库不能在 Ubuntu 22.04 链接。Mac 标准包 macOS 15+，构建设置 MACOSX_DEPLOYMENT_TARGET=15.0；Metal 探测先枚举设备，避免无 GPU 的 hosted VM 调用 Candle 0.11 构造函数时 abort。非空 HOME 可用于隔离主目录。许可收集包括 Cargo registry 依赖和 pinned ONNX Runtime 的完整 notices。
+GNU release runner 为 Ubuntu 24.04，最低 glibc 2.39，ORT 1.31 采用原生预编译库。Mac 标准包 macOS 15+，构建设置 MACOSX_DEPLOYMENT_TARGET=15.0；Metal 探测先枚举设备，避免无 GPU 的 hosted VM 调用 Candle 0.11 构造函数时 abort。非空 HOME 可用于隔离主目录。许可收集包括 Cargo registry 依赖和 pinned ONNX Runtime 的完整 notices。
 
 ## 文档归档
 

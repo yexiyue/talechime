@@ -76,7 +76,7 @@ fn verify_files(paths: &[&Path], files: &[(&str, &str)]) -> Result<()> {
             }
             hash.update(&buffer[..size]);
         }
-        if format!("{:x}", hash.finalize()) != expected {
+        if hex::encode(hash.finalize()) != expected {
             candle_core::bail!("IndexTTS TN resource identity mismatch: {name}");
         }
     }

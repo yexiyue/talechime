@@ -7,7 +7,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE},
+        Foundation::HANDLE,
         System::{
             Diagnostics::ToolHelp::{
                 CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First,
@@ -22,35 +22,25 @@ use windows::{
             Threading::{CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME},
         },
     },
-    core::PCWSTR,
+    core::{Owned, PCWSTR},
 };
-
-struct Handle(HANDLE);
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: Each Handle exclusively owns one successful Win32 acquisition.
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
-    }
-}
 
 pub struct Process {
     child: Child,
-    job: Handle,
+    job: Owned<HANDLE>,
     cleaned: bool,
 }
 
 impl Process {
     pub fn spawn(command: &mut Command) -> anyhow::Result<Self> {
         // SAFETY: Null security/name use OS defaults; result is exclusively owned.
-        let job = Handle(unsafe { CreateJobObjectW(None, PCWSTR::null())? });
+        let job = unsafe { Owned::new(CreateJobObjectW(None, PCWSTR::null())?) };
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         // SAFETY: Buffer type and byte size match JobObjectExtendedLimitInformation.
         unsafe {
             SetInformationJobObject(
-                job.0,
+                *job,
                 JobObjectExtendedLimitInformation,
                 &limits as *const _ as _,
                 size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
@@ -64,10 +54,7 @@ impl Process {
         };
         // SAFETY: Child owns a valid process handle; job stays alive through cleanup.
         let assigned = unsafe {
-            AssignProcessToJobObject(
-                process.job.0,
-                HANDLE(process.child.as_raw_handle() as isize),
-            )
+            AssignProcessToJobObject(*process.job, HANDLE(process.child.as_raw_handle()))
         };
         if let Err(error) = assigned {
             process.child.kill()?;
@@ -80,27 +67,27 @@ impl Process {
 
     fn resume_primary(&mut self) -> anyhow::Result<()> {
         // SAFETY: Snapshot is owned; THREADENTRY32 has its required size initialized.
-        let snapshot = Handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)? });
+        let snapshot = unsafe { Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)?) };
         let mut entry = THREADENTRY32 {
             dwSize: size_of::<THREADENTRY32>() as u32,
             ..Default::default()
         };
         unsafe {
-            Thread32First(snapshot.0, &mut entry)?;
+            Thread32First(*snapshot, &mut entry)?;
             loop {
                 if entry.th32OwnerProcessID == self.child.id() {
-                    let thread = Handle(OpenThread(
+                    let thread = Owned::new(OpenThread(
                         THREAD_SUSPEND_RESUME,
                         false,
                         entry.th32ThreadID,
                     )?);
                     ensure!(
-                        ResumeThread(thread.0) != u32::MAX,
+                        ResumeThread(*thread) != u32::MAX,
                         "resume suspended probe failed"
                     );
                     return Ok(());
                 }
-                if Thread32Next(snapshot.0, &mut entry).is_err() {
+                if Thread32Next(*snapshot, &mut entry).is_err() {
                     break;
                 }
             }
@@ -118,7 +105,7 @@ impl Process {
         // SAFETY: Correct typed output buffer and exclusively owned valid job.
         unsafe {
             QueryInformationJobObject(
-                self.job.0,
+                Some(*self.job),
                 JobObjectExtendedLimitInformation,
                 &mut limits as *mut _ as _,
                 size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
@@ -144,7 +131,7 @@ impl Process {
         // SAFETY: Correct typed output buffer, valid owned job handle.
         unsafe {
             QueryInformationJobObject(
-                self.job.0,
+                Some(*self.job),
                 JobObjectBasicAccountingInformation,
                 &mut accounting as *mut _ as _,
                 size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
@@ -161,7 +148,7 @@ impl Process {
         }
         // SAFETY: The job contains only the suspended child and its descendants.
         unsafe {
-            TerminateJobObject(self.job.0, 1)?;
+            TerminateJobObject(*self.job, 1)?;
         }
         self.child.wait().context("reap probe")?;
         let deadline = Instant::now() + Duration::from_secs(5);

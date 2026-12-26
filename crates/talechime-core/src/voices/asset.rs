@@ -152,7 +152,7 @@ impl VoiceAsset {
             self.duration_seconds,
         ))
         .map_err(|e| VoiceLibraryError::InvalidPackage(e.to_string()))?;
-        Ok(format!("{:x}", Sha256::digest(bytes)))
+        Ok(hex::encode(Sha256::digest(bytes)))
     }
 }
 
@@ -178,7 +178,7 @@ pub(super) fn now() -> u64 {
 pub(super) fn fingerprint(transcript: &str, wav: &[u8]) -> String {
     let mut hash = reference_hasher(transcript);
     hash.update(wav);
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 pub(super) fn reference_hasher(transcript: &str) -> Sha256 {

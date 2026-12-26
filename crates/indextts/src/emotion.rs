@@ -140,7 +140,7 @@ impl QwenEmotion {
     ) -> Result<Self> {
         let config: Config = serde_json::from_slice(&std::fs::read(config_path)?)
             .map_err(|error| candle_core::Error::Msg(error.to_string()))?;
-        let tokenizer = tokenizers::Tokenizer::from_file(tokenizer_path)
+        let tokenizer = tokenizers::from_file(tokenizer_path)
             .map_err(|error| candle_core::Error::Msg(format!("QwenEmotion tokenizer: {error}")))?;
         // CPU uses F32 to avoid unsupported half-precision host kernels. Numeric
         // and output parity must be measured separately from the official FP16.
@@ -164,9 +164,10 @@ impl QwenEmotion {
         self.model.clear_kv_cache();
         let encoded = self
             .tokenizer
-            .encode(prompt(text), false)
+            .encode(prompt(text), &tokenizers::EncodeOptions::no_specials())
+            .wait()
             .map_err(|error| candle_core::Error::Msg(format!("QwenEmotion encode: {error}")))?;
-        let mut input = encoded.get_ids().to_vec();
+        let mut input = encoded[0].ids().to_vec();
         let mut offset = 0;
         let mut output = Vec::new();
         for _ in 0..32768 {
@@ -184,7 +185,7 @@ impl QwenEmotion {
                     .map_or(0, |index| index + 1);
                 let content = self
                     .tokenizer
-                    .decode(&output[start..], true)
+                    .decode(&output[start..], &tokenizers::DecodeOptions::default())
                     .map_err(|error| {
                         candle_core::Error::Msg(format!("QwenEmotion decode: {error}"))
                     })?;
@@ -211,9 +212,13 @@ mod tests {
         let mut classifier = QwenEmotion::load(Path::new(&root), &Device::Cpu).unwrap();
         for case in fixture["cases"].as_array().unwrap() {
             let text = case["text"].as_str().unwrap();
-            let tokens = classifier.tokenizer.encode(prompt(text), false).unwrap();
+            let tokens = classifier
+                .tokenizer
+                .encode(prompt(text), &tokenizers::EncodeOptions::no_specials())
+                .wait()
+                .unwrap();
             assert_eq!(
-                serde_json::to_value(tokens.get_ids()).unwrap(),
+                serde_json::to_value(tokens[0].ids()).unwrap(),
                 case["input_ids"],
                 "prompt: {text}"
             );

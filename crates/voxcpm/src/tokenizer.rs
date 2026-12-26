@@ -50,9 +50,9 @@ impl Tokenizer {
         })
     }
     pub(crate) fn from_file(path: &std::path::Path) -> Result<Self> {
-        let native = tokenizers::Tokenizer::from_file(path)
-            .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
-        let ids = native.get_vocab(true);
+        let native =
+            tokenizers::from_file(path).map_err(|e| candle_core::Error::Msg(e.to_string()))?;
+        let ids: HashMap<_, _> = native.get_vocab(true).collect();
         let mut pieces = vec![String::new(); ids.values().copied().max().unwrap_or(0) as usize + 1];
         for (piece, &id) in &ids {
             pieces[id as usize] = piece.clone();
@@ -97,10 +97,11 @@ impl Tokenizer {
                 candle_core::bail!("tokenization cancelled");
             }
             let encoded = native
-                .encode(text, false)
+                .encode(text, &tokenizers::EncodeOptions::no_specials())
+                .wait()
                 .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
             let mut output = Vec::new();
-            for &id in encoded.get_ids() {
+            for &id in encoded[0].ids() {
                 if cancel() {
                     candle_core::bail!("tokenization cancelled");
                 }

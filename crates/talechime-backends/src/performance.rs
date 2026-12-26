@@ -204,7 +204,7 @@ mod tests {
             std::fs::write(directory.join(path), b"fixture")?;
             files.insert(
                 path.into(),
-                serde_json::json!({"bytes":7,"sha256":format!("{:x}",Sha256::digest(b"fixture"))}),
+                serde_json::json!({"bytes":7,"sha256":hex::encode(Sha256::digest(b"fixture"))}),
             );
         }
         let voices: serde_json::Value =

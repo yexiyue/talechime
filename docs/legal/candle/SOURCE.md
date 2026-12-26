@@ -5,10 +5,10 @@
 
 | 来源 | 固定版本 | 许可 | 使用方式 |
 | --- | --- | --- | --- |
-| huggingface/candle | `31f35b147389700ed2a178ee66a91c3cc25cc80d`（上游 tag `0.11.0`，"Bump candle version to 0.11.0 (#3658)"） | Apache-2.0 OR MIT | 全工作区统一的 Candle 计算运行时 |
-| yexiyue/candle（fork） | 分支 `talechime-perf`，基线同上 | Apache-2.0 OR MIT（与上游一致，未改许可） | 承载可上游化的性能补丁 |
+| huggingface/candle | `59f8e903ca80a32ea7f8514b39748fc979e69e82`（上游 tag `0.11.1`，"Bump candle version to 0.11.1 (#4081)"） | Apache-2.0 OR MIT | 全工作区统一的 Candle 计算运行时 |
+| yexiyue/candle（fork） | 分支 `talechime-perf-0.11.1`，基线同上 | Apache-2.0 OR MIT（与上游一致，未改许可） | 承载可上游化的性能补丁 |
 
-工作区固定 fork revision 为 `884b359895a16c8fbd3647789b1f7c7974894708`。
+工作区固定 fork revision 为 `02188fcc002560363e4cd549eb734ac95790dff4`。
 `candle-metal-kernels` 也必须 patch：否则平台探测使用 registry 包，而 fork 的
 core/nn 使用 git 子 crate，形成同版本双来源。CUDA kernels 与 candle-ug 已由
 fork 内部路径依赖解析到同一 revision，不另写重复 patch。
@@ -19,8 +19,8 @@ fork 内部路径依赖解析到同一 revision，不另写重复 patch。
 
 ## Fork 策略
 
-- fork 保持上游目录结构与 crate 版本号 `0.11.0` 不变，因此工作区的
-  `=0.11.0` 依赖约束照常成立。
+- fork 保持上游目录结构与 crate 版本号 `0.11.1` 不变，因此工作区的
+  `=0.11.1` 依赖约束照常成立。
 - fork 内的补丁必须是**行为级、可上游**的改动：不新增/删除/改变公开 API。
   原因：`cargo publish` 会剥离 `[patch]`，本仓库发布的 candle 消费库
   （`voxcpm` / `indextts` / `cosyvoice3` / `moss-tts` / `qwen3-tts` /
@@ -43,7 +43,7 @@ registry 版本解析），因此该回退步骤目前未被触发，保留作�
 
 ## fork 是否真的被用到
 
-工作区固定 rev `884b359895a16c8fbd3647789b1f7c7974894708` 相对上游包含以下行为补丁及一项休眠实验内核，登记在 fork 的 `FORK.md`：
+工作区固定 rev `02188fcc002560363e4cd549eb734ac95790dff4` 相对上游包含四项行为补丁，登记在 fork 的 `FORK.md`。已移除停用的 dense conv1d 实验。下表数值为旧基线的历史测量，尚未在 0.11.1 上复测。
 
 | 补丁 | 位置 | 性质 | 实测 |
 | --- | --- | --- | --- |
@@ -51,7 +51,6 @@ registry 版本解析），因此该回退步骤目前未被触发，保留作�
 | 单通道共享 FIR 直卷 | Metal conv1d 的连续 F32 / 单输入输出通道分支 | 行为级，不改 core 公开 API | IndexTTS 固定输入误差 ≤9.5e-7；其余布局回退 |
 | rank-4 transpose(1,2) 连续化 | Metal copy 的精确 stride 签名分支 | 纯复制，不改 core 公开 API | CosyVoice3 / IndexTTS 转置，位级门；见下方记录 |
 | 二元广播快路径 | Metal binary 的 F32 rank-3 广播分支 | 行为级，不改 core 公开 API | 广播与窄视图位级门；其余布局回退 |
-| dense direct conv1d | Metal kernels 内核与 launcher | **未接入调度的休眠实验** | CosyVoice3 实测慢于 im2col，不能计为生产收益 |
 
 其中 skinny-M 补丁来自上游 #3313 引入的 `if m < 16 { return TILE_32_32_16_2_2 }` 守卫：
 `16 <= m <= 32` 时 `ceil(m/32) == ceil(m/64) == 1`，即用 32 行 tile 不增加 M-tile
@@ -61,7 +60,7 @@ registry 版本解析），因此该回退步骤目前未被触发，保留作�
 `publish = true` 发布，只是下游从 crates.io 安装时会解析 registry 版 Candle，
 拿不到这些补丁的性能收益，直到相应补丁被上游合并。
 
-宿主融合内核使用 Candle 0.11.0 的公开 custom-op / Metal API，与上述 fork 内部
+宿主融合内核使用 Candle 0.11.1 的公开 custom-op / Metal API，与上述 fork 内部
 launcher 分开维护。详细实现登记见固定 revision 的 `FORK.md`；验证边界见
 [转置记录](../../records/cosyvoice3/cosyvoice3-metal-transpose-copy-2026-10-24.md)、
 [广播记录](../../records/cosyvoice3/cosyvoice3-metal-broadcast-binary-2026-10-24.md) 与

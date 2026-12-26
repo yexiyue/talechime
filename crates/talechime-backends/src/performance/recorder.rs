@@ -12,6 +12,8 @@ use std::{
     },
 };
 
+const MAX_SERIES: usize = 256;
+
 #[derive(Default, Serialize)]
 struct HistogramState {
     count: u64,
@@ -30,18 +32,10 @@ struct Series {
 
 impl CounterFn for Series {
     fn increment(&self, value: u64) {
-        let mut current = self.counter.load(Ordering::Relaxed);
-        loop {
-            match self.counter.compare_exchange_weak(
-                current,
-                current.saturating_add(value),
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => break,
-                Err(observed) => current = observed,
-            }
-        }
+        self.counter
+            .update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                current.saturating_add(value)
+            });
     }
     fn absolute(&self, value: u64) {
         self.counter.fetch_max(value, Ordering::Relaxed);
@@ -136,7 +130,7 @@ impl BoundedRecorder {
         if let Some(series) = registry.get(&identity) {
             return Some(series.clone());
         }
-        if registry.len() >= 256 {
+        if registry.len() >= MAX_SERIES {
             self.rejected.fetch_add(1, Ordering::Relaxed);
             return None;
         }
@@ -147,8 +141,28 @@ impl BoundedRecorder {
 
     pub fn snapshot(&self) -> serde_json::Value {
         let registry = self.series.lock().unwrap_or_else(|e| e.into_inner());
-        let series=registry.iter().map(|(key,state)| serde_json::json!({"kind":key.kind,"name":key.name,"labels":key.labels,"unit":if key.name.ends_with("_seconds"){"seconds"}else{"count"},"counter":state.counter.load(Ordering::Relaxed),"gauge":*state.gauge.lock().unwrap_or_else(|e|e.into_inner()),"histogram":*state.histogram.lock().unwrap_or_else(|e|e.into_inner())})).collect::<Vec<_>>();
-        serde_json::json!({"schema":"talechime/performance-metrics/1","series":series,"rejected_registrations":self.rejected.load(Ordering::Relaxed),"max_series":256,"histogram_bounds":"bucket 0 < 2^-15; bucket i=1..30 [2^(i-16),2^(i-15)); bucket 31 >= 2^15; seconds for *_seconds metrics","authoritative_rounds":false})
+        let series: Vec<_> = registry
+            .iter()
+            .map(|(key, state)| {
+                serde_json::json!({
+                    "kind": key.kind,
+                    "name": key.name,
+                    "labels": key.labels,
+                    "unit": if key.name.ends_with("_seconds") { "seconds" } else { "count" },
+                    "counter": state.counter.load(Ordering::Relaxed),
+                    "gauge": *state.gauge.lock().unwrap_or_else(|e| e.into_inner()),
+                    "histogram": *state.histogram.lock().unwrap_or_else(|e| e.into_inner()),
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "schema": "talechime/performance-metrics/1",
+            "series": series,
+            "rejected_registrations": self.rejected.load(Ordering::Relaxed),
+            "max_series": MAX_SERIES,
+            "histogram_bounds": "bucket 0 < 2^-15; bucket i=1..30 [2^(i-16),2^(i-15)); bucket 31 >= 2^15; seconds for *_seconds metrics",
+            "authoritative_rounds": false,
+        })
     }
 }
 
@@ -158,15 +172,15 @@ impl Recorder for BoundedRecorder {
     fn describe_histogram(&self, _key: KeyName, _unit: Option<Unit>, _description: SharedString) {}
     fn register_counter(&self, key: &Key, _metadata: &Metadata<'_>) -> Counter {
         self.get(key, "counter")
-            .map_or_else(Counter::noop, Counter::from_arc)
+            .map_or_else(Counter::noop, |series| Counter::from_arc(series))
     }
     fn register_gauge(&self, key: &Key, _metadata: &Metadata<'_>) -> Gauge {
         self.get(key, "gauge")
-            .map_or_else(Gauge::noop, Gauge::from_arc)
+            .map_or_else(Gauge::noop, |series| Gauge::from_arc(series))
     }
     fn register_histogram(&self, key: &Key, _metadata: &Metadata<'_>) -> Histogram {
         self.get(key, "histogram")
-            .map_or_else(Histogram::noop, Histogram::from_arc)
+            .map_or_else(Histogram::noop, |series| Histogram::from_arc(series))
     }
 }
 

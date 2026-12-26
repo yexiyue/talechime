@@ -1,12 +1,14 @@
 use std::{
     fs::File,
-    io::{Cursor, ErrorKind, Read, Seek},
+    io::{Cursor, Read, Seek},
     path::Path,
 };
 
 use symphonia::core::{
-    audio::SampleBuffer, codecs::DecoderOptions, errors::Error as SymphoniaError,
-    formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint,
+    codecs::audio::AudioDecoderOptions,
+    errors::Error as SymphoniaError,
+    formats::{TrackType, probe::Hint},
+    io::{MediaSource, MediaSourceStream},
 };
 
 use crate::{
@@ -120,180 +122,81 @@ impl ReferenceAudioProcessor {
 
 pub fn load_audio_file(path: impl AsRef<Path>) -> Result<WaveformInput> {
     let path = path.as_ref();
-    match load_audio_file_symphonia(path) {
-        Ok(waveform) => Ok(waveform),
-        Err(primary) => {
-            let is_wav = path
-                .extension()
-                .and_then(|value| value.to_str())
-                .map(|value| value.eq_ignore_ascii_case("wav"))
-                .unwrap_or(false);
-            if is_wav {
-                load_wave_file(path).map_err(|fallback| {
-                    OmniVoiceError::InvalidData(format!(
-                        "failed to decode audio file {} via symphonia ({primary}); wav fallback failed: {fallback}",
-                        path.display()
-                    ))
-                })
-            } else {
-                Err(primary)
-            }
-        }
-    }
+    decode_audio(
+        Box::new(File::open(path)?),
+        path.extension().and_then(|ext| ext.to_str()),
+        &path.display().to_string(),
+    )
 }
 
 pub fn load_audio_bytes(bytes: &[u8], extension_hint: Option<&str>) -> Result<WaveformInput> {
-    match load_audio_bytes_symphonia(bytes, extension_hint) {
-        Ok(waveform) => Ok(waveform),
-        Err(primary) => {
-            let is_wav = extension_hint
-                .map(|value| value.eq_ignore_ascii_case("wav"))
-                .unwrap_or(false);
-            if is_wav {
-                load_wave_reader(Cursor::new(bytes.to_vec())).map_err(|fallback| {
-                    OmniVoiceError::InvalidData(format!(
-                        "failed to decode audio bytes via symphonia ({primary}); wav fallback failed: {fallback}",
-                    ))
-                })
-            } else {
-                Err(primary)
-            }
-        }
-    }
+    decode_audio(
+        Box::new(Cursor::new(bytes.to_vec())),
+        extension_hint,
+        "in-memory audio",
+    )
 }
 
-fn load_audio_file_symphonia(path: &Path) -> Result<WaveformInput> {
-    let file = File::open(path)?;
-    let media_source = MediaSourceStream::new(Box::new(file), Default::default());
-    let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
-        hint.with_extension(extension);
-    }
-
-    let probed = symphonia::default::get_probe()
-        .format(
-            &hint,
-            media_source,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
-        )
-        .map_err(|error| {
-            OmniVoiceError::InvalidData(format!(
-                "symphonia could not probe {}: {error}",
-                path.display()
-            ))
-        })?;
-    load_audio_from_probed(path.display().to_string(), probed)
-}
-
-fn load_audio_bytes_symphonia(bytes: &[u8], extension_hint: Option<&str>) -> Result<WaveformInput> {
-    let cursor = Cursor::new(bytes.to_vec());
-    let media_source = MediaSourceStream::new(Box::new(cursor), Default::default());
-    let mut hint = Hint::new();
-    if let Some(extension) = extension_hint {
-        hint.with_extension(extension);
-    }
-    let label = extension_hint
-        .map(|extension| format!("memory.{extension}"))
-        .unwrap_or_else(|| "memory.audio".to_string());
-    let probed = symphonia::default::get_probe()
-        .format(
-            &hint,
-            media_source,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
-        )
-        .map_err(|error| {
-            OmniVoiceError::InvalidData(format!(
-                "symphonia could not probe in-memory audio payload {label}: {error}",
-            ))
-        })?;
-    load_audio_from_probed(label, probed)
-}
-
-fn load_audio_from_probed(
-    label: String,
-    probed: symphonia::core::probe::ProbeResult,
+fn decode_audio(
+    source: Box<dyn MediaSource>,
+    extension: Option<&str>,
+    label: &str,
 ) -> Result<WaveformInput> {
-    let mut format = probed.format;
+    let mut hint = Hint::new();
+    if let Some(extension) = extension {
+        hint.with_extension(extension);
+    }
+    let media = MediaSourceStream::new(source, Default::default());
+    let mut format = symphonia::default::get_probe()
+        .probe(&hint, media, Default::default(), Default::default())
+        .map_err(|error| {
+            OmniVoiceError::InvalidData(format!("symphonia could not probe {label}: {error}"))
+        })?;
     let track = format
-        .default_track()
-        .ok_or_else(|| OmniVoiceError::InvalidData(format!("no default audio track in {label}")))?;
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| OmniVoiceError::InvalidData(format!("no audio track in {label}")))?;
     let track_id = track.id;
-    let mut sample_rate = track.codec_params.sample_rate;
-    let mut channels = track.codec_params.channels.map(|value| value.count());
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or_else(|| {
+            OmniVoiceError::InvalidData(format!("missing audio codec parameters in {label}"))
+        })?;
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(|error| {
             OmniVoiceError::InvalidData(format!(
-                "symphonia could not create decoder for {label}: {error}",
+                "symphonia could not create decoder for {label}: {error}"
             ))
         })?;
+    let decode_error = |error| match error {
+        SymphoniaError::ResetRequired => OmniVoiceError::Unsupported(format!(
+            "symphonia stream reset is unsupported for {label}"
+        )),
+        other => OmniVoiceError::InvalidData(format!("symphonia failed decoding {label}: {other}")),
+    };
     let mut samples = Vec::new();
-
-    loop {
-        let packet = match format.next_packet() {
-            Ok(packet) => packet,
-            Err(SymphoniaError::IoError(error)) if error.kind() == ErrorKind::UnexpectedEof => {
-                break;
-            }
-            Err(SymphoniaError::ResetRequired) => {
-                return Err(OmniVoiceError::Unsupported(format!(
-                    "symphonia stream reset is unsupported for {label}",
-                )));
-            }
-            Err(error) => {
-                return Err(OmniVoiceError::InvalidData(format!(
-                    "symphonia failed reading packet from {label}: {error}",
-                )));
-            }
-        };
-
-        if packet.track_id() != track_id {
+    let mut layout = None;
+    while let Some(packet) = format.next_packet().map_err(decode_error)? {
+        if packet.track_id != track_id {
             continue;
         }
-
-        let decoded = match decoder.decode(&packet) {
-            Ok(decoded) => decoded,
-            Err(SymphoniaError::IoError(error)) if error.kind() == ErrorKind::UnexpectedEof => {
-                break;
-            }
-            Err(SymphoniaError::DecodeError(error)) => {
-                return Err(OmniVoiceError::InvalidData(format!(
-                    "symphonia decode error for {label}: {error}",
-                )));
-            }
-            Err(SymphoniaError::ResetRequired) => {
-                return Err(OmniVoiceError::Unsupported(format!(
-                    "symphonia decoder reset is unsupported for {label}",
-                )));
-            }
-            Err(error) => {
-                return Err(OmniVoiceError::InvalidData(format!(
-                    "symphonia failed decoding {label}: {error}",
-                )));
-            }
-        };
-
-        sample_rate.get_or_insert(decoded.spec().rate);
-        channels.get_or_insert(decoded.spec().channels.count());
-        let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec());
-        buffer.copy_interleaved_ref(decoded);
-        samples.extend_from_slice(buffer.samples());
+        let decoded = decoder.decode(&packet).map_err(decode_error)?;
+        let spec = decoded.spec();
+        let current = (spec.rate(), spec.channels().count());
+        if *layout.get_or_insert(current) != current {
+            return Err(OmniVoiceError::Unsupported(format!(
+                "audio format changed in {label}"
+            )));
+        }
+        let start = samples.len();
+        samples.resize(start + decoded.samples_interleaved(), 0.0);
+        decoded.copy_to_slice_interleaved(&mut samples[start..]);
     }
-
-    let sample_rate = sample_rate.ok_or_else(|| {
-        OmniVoiceError::InvalidData(format!("missing sample rate metadata in {label}"))
+    let (sample_rate, channels) = layout.filter(|_| !samples.is_empty()).ok_or_else(|| {
+        OmniVoiceError::InvalidData(format!("decoded audio stream is empty in {label}"))
     })?;
-    let channels = channels.ok_or_else(|| {
-        OmniVoiceError::InvalidData(format!("missing channel metadata in {label}"))
-    })?;
-
-    if samples.is_empty() {
-        return Err(OmniVoiceError::InvalidData(format!(
-            "decoded audio stream is empty in {label}",
-        )));
-    }
 
     let waveform = WaveformInput {
         samples,
@@ -658,6 +561,33 @@ fn validate_waveform(waveform: &WaveformInput) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{load_audio_file, mono_samples, trim_long_audio};
+
+    #[test]
+    fn decodes_interleaved_stereo_across_packets_without_extension() {
+        let mut wav = std::io::Cursor::new(Vec::new());
+        let mut writer = hound::WavWriter::new(
+            &mut wav,
+            hound::WavSpec {
+                channels: 2,
+                sample_rate: 24000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for frame in 0..8193_i16 {
+            writer.write_sample(frame).unwrap();
+            writer.write_sample(-frame).unwrap();
+        }
+        writer.finalize().unwrap();
+        let audio = super::load_audio_bytes(wav.get_ref(), None).unwrap();
+        assert_eq!((audio.sample_rate, audio.channels), (24000, 2));
+        assert_eq!(audio.samples.len(), 8193 * 2);
+        for (frame, pair) in audio.samples.as_chunks::<2>().0.iter().enumerate() {
+            let value = frame as f32 / 32768.0;
+            assert_eq!(*pair, [value, -value]);
+        }
+    }
 
     #[test]
     fn generic_audio_loader_decodes_reference_wav() {

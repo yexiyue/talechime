@@ -83,7 +83,7 @@ async fn spawn_qwen(model: worker::Model) -> anyhow::Result<Rc<dyn Recognizer>> 
             family: "qwen3-asr".into(),
             model: "Qwen3-ASR-0.6B-hf".into(),
             revision: QWEN_REVISION.into(),
-            implementation: "talechime-qwen3-asr-candle-0.11.0-v1".into(),
+            implementation: "talechime-qwen3-asr-candle-0.11.1-v1".into(),
         },
     )
     .await
@@ -117,7 +117,7 @@ async fn spawn_sensevoice(
             family: "sensevoice".into(),
             model: "SenseVoiceSmall-int8".into(),
             revision: SENSEVOICE_REVISION.into(),
-            implementation: "talechime-sensevoice-ort-rc13-kaldi-fbank-0.1.0-v1".into(),
+            implementation: "talechime-sensevoice-ort-rc15-kaldi-fbank-0.3.0-v1".into(),
         },
     )
     .await

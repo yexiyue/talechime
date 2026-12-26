@@ -61,7 +61,7 @@ pub(super) fn verify_files(paths: &[std::path::PathBuf]) -> Result<()> {
             }
             hash.update(&buffer[..size]);
         }
-        if format!("{:x}", hash.finalize()) != expected {
+        if hex::encode(hash.finalize()) != expected {
             candle_core::bail!("QwenEmotion resource identity mismatch: {name}");
         }
     }

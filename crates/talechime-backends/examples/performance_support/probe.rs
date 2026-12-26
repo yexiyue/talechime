@@ -465,7 +465,7 @@ async fn round(
     std::fs::write(output.join(&ranges_name), &ranges_bytes)?;
     artifacts.push(serde_json::json!({"path":ranges_name,"sha256":hash(&ranges_bytes),"bytes":ranges_bytes.len(),"kind":"source_ranges","derived_from":null}));
     Ok(
-        serde_json::json!({"index":index,"warmup":index<request.warmup_rounds,"outcome":"success","synthesis_seconds":elapsed,"audio_seconds":audio_seconds,"first_pcm_seconds":first,"delivery_boundary":delivery_boundary,"output_sha256":format!("{:x}",pcm_hash.finalize()),"observations":observations,"artifacts":artifacts}),
+        serde_json::json!({"index":index,"warmup":index<request.warmup_rounds,"outcome":"success","synthesis_seconds":elapsed,"audio_seconds":audio_seconds,"first_pcm_seconds":first,"delivery_boundary":delivery_boundary,"output_sha256":hex::encode(pcm_hash.finalize()),"observations":observations,"artifacts":artifacts}),
     )
 }
 
@@ -474,7 +474,7 @@ fn observation(name: &str, value: Option<f64>, reason: Option<&str>) -> serde_js
 }
 
 fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn write_wav(

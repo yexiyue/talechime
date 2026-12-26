@@ -138,7 +138,7 @@ fn resource_verified(
         }
         hash.update(&buffer[..count]);
     }
-    Ok(format!("{hash:x}", hash = hash.finalize()) == resource.sha256)
+    Ok(hex::encode(hash.finalize()) == resource.sha256)
 }
 
 impl std::fmt::Debug for Downloads {

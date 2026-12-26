@@ -65,7 +65,7 @@ impl ResourcePlan {
             downloads: downloads.clone(),
             inventory: ResourceInventory {
                 missing_bytes,
-                fingerprint: format!("{:x}", hash.finalize()),
+                fingerprint: hex::encode(hash.finalize()),
             },
             batches,
         })

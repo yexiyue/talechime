@@ -173,7 +173,7 @@ fn prompt(
     store.load(voice)?;
     let path = store.path(voice)?;
     let wav = path.join("reference.wav");
-    let digest = format!("{:x}", Sha256::digest(std::fs::read(&wav)?));
+    let digest = hex::encode(Sha256::digest(std::fs::read(&wav)?));
     let codebooks = mode.codebooks();
     let cache = path.join("moss-prompt.json");
     if cache.exists() {

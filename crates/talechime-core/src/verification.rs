@@ -375,5 +375,5 @@ fn audio_hash(pcm: &Pcm) -> String {
     for sample in &pcm.samples {
         hash.update(sample.to_le_bytes());
     }
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }

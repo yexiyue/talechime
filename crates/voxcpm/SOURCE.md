@@ -7,20 +7,20 @@ revision `f0c787f0937dc1c9a8f4f64d9a332d9c5da2e629`, Apache-2.0.
 GGUF tensor mapping reference: [llama.cpp-omni](https://github.com/tc-mb/llama.cpp-omni),
 revision `873056743b74e1a4ce5dcf7290e2298428e214db`, MIT.
 This crate independently implements those model operations using workspace Candle
-0.11.0 (crates.io source revision `31f35b147389700ed2a178ee66a91c3cc25cc80d`).
+0.11.1 (crates.io source revision `59f8e903ca80a32ea7f8514b39748fc979e69e82`).
 It does not link or execute the mapping reference's inference engine.
 
 Candle is consumed through the workspace `[patch.crates-io]` entry, which points
 at the Talechime fork [yexiyue/candle](https://github.com/yexiyue/candle), branch
-`talechime-perf`. The fork is based on the same upstream revision
-`31f35b147389700ed2a178ee66a91c3cc25cc80d` (upstream tag `0.11.0`) and keeps the
+`talechime-perf-0.11.1`. The fork is based on the same upstream revision
+`59f8e903ca80a32ea7f8514b39748fc979e69e82` (upstream tag `0.11.1`) and keeps the
 upstream dual Apache-2.0 / MIT license; see `LICENSE.candle-APACHE`,
 `LICENSE.candle-MIT` and `docs/legal/candle/SOURCE.md`. Patches in that fork must
 be behaviour-only and upstreamable, because published crates.io builds of this
 library resolve the registry release instead of the fork.
 
 The `cuda` feature additionally depends on `cudarc` (optional, CUDA builds only)
-pinned to the exact version candle-core 0.11.0 resolves, so the CUDA graph
+pinned to the exact version candle-core 0.11.1 resolves, so the CUDA graph
 capture API used by `cuda_graph.rs` operates on the same `CudaContext` instance
 as candle. No Metal or CPU build pulls it in.
 

@@ -15,7 +15,7 @@ Talechime 原创项目代码沿用仓库根目录 MIT 许可证。第三方代�
 | OmniVoice | `crates/omnivoice/SOURCE.md` 与许可证；tokenizer 的 BOSON/Higgs/Llama 授权单独保留 |
 | IndexTTS 2.5 Candle 计算库 | `crates/indextts/SOURCE.md`、`LICENSE.IndexTTS` 与 `third-party/candle/LICENSE-APACHE`；权重与子模型许可单独遵循上游声明 |
 | 已移除的 Qwen 对齐（历史归档） | [许可](legal/retired-qwen-alignment/LICENSE)、[固定资源清单](legal/retired-qwen-alignment/SOURCE.md) |
-| ONNX Runtime 1.28 | [许可证](legal/onnxruntime/LICENSE)、[第三方声明](legal/onnxruntime/ThirdPartyNotices.txt)、[固定来源](legal/onnxruntime/SOURCE.md) |
+| ONNX Runtime 1.31 | [许可证](legal/onnxruntime/LICENSE)、[第三方声明](legal/onnxruntime/ThirdPartyNotices.txt)、[固定来源](legal/onnxruntime/SOURCE.md) |
 
 历史验收资料中的项目名、模型实现和版本反映当时状态，以当前代码及固定资源清单为准。独立制品应携带所编译组件的 LICENSE / NOTICE / SOURCE.md，不能只附根 MIT。
 

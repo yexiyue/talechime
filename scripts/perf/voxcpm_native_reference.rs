@@ -6,7 +6,7 @@ use std::{fs, io::Write, path::Path, time::Instant};
 use voxcpm_sys::{Device, Model, Outcome, Reference};
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    encode_sha256(Sha256::digest(bytes))
 }
 
 fn main() -> anyhow::Result<()> {
@@ -136,4 +136,13 @@ fn main() -> anyhow::Result<()> {
         )?;
     }
     event("terminal", json!({"outcome":"success"}))
+}
+
+fn encode_sha256(digest: sha2::digest::Output<sha2::Sha256>) -> String {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        write!(hex, "{byte:02x}").expect("write to String");
+    }
+    hex
 }

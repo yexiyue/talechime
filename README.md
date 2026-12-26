@@ -55,7 +55,7 @@ macOS 标准包要求 macOS 15+；Linux 包基于 Ubuntu 24.04，要求 glibc 2.
 
 ### 从源码运行
 
-需要 Rust 1.89+ 和平台链接工具。Linux 还需 ALSA、OpenSSL 开发库及 pkg-config；CUDA 构建需要匹配的 Toolkit。
+需要 Rust 1.99+ 和平台链接工具。Linux 还需 ALSA、OpenSSL 开发库及 pkg-config；CUDA 构建需要匹配的 Toolkit。
 
 ```sh
 git clone https://github.com/yexiyue/talechime.git

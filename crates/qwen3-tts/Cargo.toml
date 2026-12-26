@@ -2,7 +2,7 @@
 name = "talechime-qwen3-tts"
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version.workspace = true
 license = "MIT"
 description = "Local Candle inference library for Qwen3-TTS"
 repository = "https://github.com/yexiyue/talechime"
@@ -17,23 +17,18 @@ profiling = ["dep:tracing-chrome", "dep:tracing-subscriber"]
 candle-nn.workspace = true
 candle-core.workspace = true
 candle-transformers.workspace = true
-tokenizers = { workspace = true, features = ["onig"] }
+tokenizers.workspace = true
 hound.workspace = true
-rubato = "1.0"
+rubato.workspace = true
 rustfft.workspace = true
-safetensors = "0.7"
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
-tracing-subscriber = { version = "0.3", optional = true }
-rayon = "1.10"
-byteorder = "1.5"
-num-traits = "0.2"
-num-complex = "0.4"
-audioadapter-buffers = "2.0.0"
-tracing-chrome = { version = "0.7", optional = true }
+tracing-subscriber = { version = "0.3.24", optional = true }
+num-complex = "0.4.6"
+audioadapter-buffers.workspace = true
+tracing-chrome = { version = "0.7.2", optional = true }
 
 # macOS CPU matmuls use Accelerate/AMX BLAS, matching CosyVoice3. This
 # changes CPU numerics; Metal paths are unchanged.
@@ -41,7 +36,6 @@ tracing-chrome = { version = "0.7", optional = true }
 candle-core = { workspace = true, features = ["accelerate"] }
 
 [dev-dependencies]
-approx = "0.5"
 tempfile.workspace = true
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]

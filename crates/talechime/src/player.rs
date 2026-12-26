@@ -40,11 +40,11 @@ impl Source for SharedPcm {
     fn current_span_len(&self) -> Option<usize> {
         Some(self.audio.samples.len() - self.index)
     }
-    fn channels(&self) -> u16 {
-        self.audio.channels
+    fn channels(&self) -> rodio::ChannelCount {
+        rodio::ChannelCount::new(self.audio.channels).expect("validated PCM channel count")
     }
-    fn sample_rate(&self) -> u32 {
-        self.audio.sample_rate
+    fn sample_rate(&self) -> rodio::SampleRate {
+        rodio::SampleRate::new(self.audio.sample_rate).expect("validated PCM sample rate")
     }
     fn total_duration(&self) -> Option<Duration> {
         Some(Duration::from_secs_f64(
@@ -56,17 +56,17 @@ impl Source for SharedPcm {
 }
 /// Output and queue remain on their owner thread; the mixer reports source progress.
 pub struct AudioPlayer {
-    stream: rodio::OutputStream,
-    sink: RefCell<rodio::Sink>,
+    stream: rodio::MixerDeviceSink,
+    sink: RefCell<rodio::Player>,
     cursor: RefCell<Arc<AtomicU64>>,
     queued: RefCell<Duration>,
 }
 impl AudioPlayer {
     pub fn open() -> Result<Self, talechime_core::backend::BackendError> {
-        let mut stream = rodio::OutputStreamBuilder::open_default_stream()
+        let mut stream = rodio::DeviceSinkBuilder::open_default_sink()
             .map_err(|e| talechime_core::backend::BackendError::Initialize(e.to_string()))?;
         stream.log_on_drop(false);
-        let sink = rodio::Sink::connect_new(stream.mixer());
+        let sink = rodio::Player::connect_new(stream.mixer());
         Ok(Self {
             stream,
             sink: RefCell::new(sink),
@@ -102,7 +102,7 @@ impl Playback for AudioPlayer {
     fn stop(&self) {
         self.sink.borrow().stop();
         self.sink
-            .replace(rodio::Sink::connect_new(self.stream.mixer()));
+            .replace(rodio::Player::connect_new(self.stream.mixer()));
         // Sources already fetched by the old mixer keep their own cursor.
         // Replacing this cursor prevents their late reads affecting the session.
         self.cursor.replace(Arc::new(AtomicU64::new(0)));
@@ -131,7 +131,12 @@ mod tests {
             base: Duration::from_millis(500),
             cursor: cursor.clone(),
         };
-        assert_eq!(source.by_ref().take(100).count(), 100);
+        assert_eq!(source.channels().get(), 2);
+        assert_eq!(source.sample_rate().get(), 1000);
+        assert_eq!(source.total_duration(), Some(Duration::from_millis(100)));
+        assert_eq!(source.next(), Some(0.1));
+        assert_eq!(cursor.load(Ordering::Acquire), 0);
+        assert_eq!(source.by_ref().take(99).count(), 99);
         assert_eq!(cursor.load(Ordering::Acquire), 550000);
         assert_eq!(source.count(), 100);
         assert_eq!(cursor.load(Ordering::Acquire), 600000);

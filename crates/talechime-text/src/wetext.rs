@@ -52,7 +52,7 @@ impl WeText {
                 }
                 hash.update(&buffer[..size]);
             }
-            if format!("{:x}", hash.finalize()) != *expected {
+            if hex::encode(hash.finalize()) != *expected {
                 return Err(Error::Invalid(format!(
                     "WeText resource identity mismatch: {name}"
                 )));

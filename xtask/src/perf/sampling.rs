@@ -17,25 +17,23 @@ fn missing(scope: &str, source: &str, reason: String, interval: u64) -> Reading 
 #[cfg(windows)]
 pub fn process(pid: u32, interval_ms: u64) -> BTreeMap<String, Reading> {
     use std::mem::size_of;
-    use windows::Win32::{
-        Foundation::CloseHandle,
-        System::{
-            ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
-            Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ},
-        },
+    use windows::Win32::System::{
+        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
+        Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ},
     };
     let read = || -> anyhow::Result<PROCESS_MEMORY_COUNTERS_EX> {
         // SAFETY: Query-only handle, typed output buffer, and owned handle closed on all paths.
         unsafe {
-            let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)?;
+            let handle = windows::core::Owned::new(OpenProcess(
+                PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
+                false,
+                pid,
+            )?);
             let mut counters = PROCESS_MEMORY_COUNTERS_EX {
                 cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
                 ..Default::default()
             };
-            let result =
-                K32GetProcessMemoryInfo(handle, &mut counters as *mut _ as _, counters.cb).ok();
-            let _ = CloseHandle(handle);
-            result?;
+            K32GetProcessMemoryInfo(*handle, &mut counters as *mut _ as _, counters.cb).ok()?;
             Ok(counters)
         }
     };
@@ -113,9 +111,7 @@ pub(super) fn system_available_private_bytes() -> anyhow::Result<u64> {
     };
     // SAFETY: Typed output buffer with its required byte size.
     unsafe {
-        K32GetPerformanceInfo(&mut performance, performance.cb)
-            .ok()
-            .map_err(|error| anyhow::anyhow!(error.message().to_string()))?;
+        K32GetPerformanceInfo(&mut performance, performance.cb).ok()?;
         let mut system = SYSTEM_INFO::default();
         GetSystemInfo(&mut system);
         let available_pages = performance

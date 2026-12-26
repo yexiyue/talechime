@@ -68,7 +68,7 @@ mod tests {
         let bytes = std::fs::read(&path)?;
         let fixture: Value = serde_json::from_str(include_str!("assets/nano-corpus-prompt.json"))?;
         assert_eq!(
-            format!("{:x}", Sha256::digest(&bytes)),
+            hex::encode(Sha256::digest(&bytes)),
             fixture["sources_sha256"]["tokenizer"]
         );
         let tokenizer = sentencepiece_rs::SentencePieceProcessor::open(path)?;
@@ -78,7 +78,7 @@ mod tests {
         for case in cases {
             let text = case["source_text"].as_str().unwrap();
             assert_eq!(
-                format!("{:x}", Sha256::digest(text.as_bytes())),
+                hex::encode(Sha256::digest(text.as_bytes())),
                 case["source_sha256"]
             );
             let tokens: Vec<i32> = tokenizer

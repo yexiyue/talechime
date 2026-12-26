@@ -1,7 +1,4 @@
 //! WAV validation, channel conversion and band-limited resampling.
-use rubato::{
-    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
-};
 use std::path::Path;
 pub(super) fn read_wav(path: &Path) -> anyhow::Result<Vec<f32>> {
     let mut reader = hound::WavReader::open(path)?;
@@ -33,43 +30,20 @@ pub(super) fn read_wav(path: &Path) -> anyhow::Result<Vec<f32>> {
         samples.iter().all(|v| v.is_finite()) && samples.iter().any(|v| v.abs() > 0.0001),
         "reference audio is invalid or silent"
     );
-    let mut channels = vec![Vec::new(), Vec::new()];
-    for frame in samples.chunks_exact(spec.channels as usize) {
-        channels[0].push(frame[0]);
-        channels[1].push(*frame.get(1).unwrap_or(&frame[0]));
-    }
-    if spec.sample_rate != 48000 {
-        let ratio = 48000. / spec.sample_rate as f64;
-        let params = SincInterpolationParameters {
-            sinc_len: 256,
-            f_cutoff: 0.95,
-            interpolation: SincInterpolationType::Linear,
-            oversampling_factor: 256,
-            window: WindowFunction::BlackmanHarris2,
-        };
-        let mut resampler = SincFixedIn::<f32>::new(ratio, 1.0, params, channels[0].len(), 2)?;
-        let delay = resampler.output_delay();
-        let output = resampler.process(&channels, None)?;
-        let tail = resampler.process_partial::<Vec<f32>>(None, None)?;
-        let length = (channels[0].len() as f64 * ratio).round() as usize;
-        channels = output
+    let samples = crate::resample::interleaved(
+        samples,
+        spec.channels as usize,
+        spec.sample_rate,
+        48000,
+        f64::round,
+    )?;
+    if spec.channels == 1 {
+        return Ok(samples
             .into_iter()
-            .zip(tail)
-            .map(|(mut main, tail)| {
-                main.extend(tail);
-                main.into_iter().skip(delay).take(length).collect()
-            })
-            .collect();
+            .flat_map(|sample| [sample, sample])
+            .collect());
     }
-    anyhow::ensure!(
-        channels[0].len() == channels[1].len(),
-        "invalid resampled waveform"
-    );
-    Ok(channels[0]
-        .iter()
-        .zip(&channels[1])
-        .flat_map(|(&left, &right)| [left, right])
-        .collect())
+    Ok(samples)
 }
 
 #[cfg(test)]

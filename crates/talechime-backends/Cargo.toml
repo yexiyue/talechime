@@ -2,38 +2,39 @@
 name = "talechime-backends"
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version.workspace = true
 license = "MIT"
 description = "Native model adapters for Talechime"
 repository = "https://github.com/yexiyue/talechime"
 
 [features]
-kokoro = ["dep:talechime-kokoro", "talechime-kokoro/g2pw", "dep:candle-core", "dep:tokio-util", "zip/deflate-flate2-zlib-rs"]
+pcm-resampling = ["dep:hound", "dep:rubato", "dep:audioadapter-buffers"]
+kokoro = ["dep:talechime-kokoro", "talechime-kokoro/g2pw", "dep:candle-core", "dep:tokio-util"]
 kokoro-metal = ["kokoro", "talechime-kokoro/metal", "dep:candle-metal-kernels"]
 kokoro-cuda = ["kokoro", "talechime-kokoro/cuda"]
 performance-tools = ["dep:tracing", "dep:metrics"]
-indextts = ["dep:talechime-indextts", "dep:candle-core", "dep:hound", "dep:rubato", "dep:vibrato", "dep:flate2", "dep:tar", "zip/deflate-flate2-zlib-rs"]
+indextts = ["dep:talechime-indextts", "dep:candle-core", "pcm-resampling"]
 indextts-metal = ["indextts", "talechime-indextts/metal", "dep:candle-metal-kernels"]
 indextts-cuda-cudnn = ["indextts", "talechime-indextts/cuda-cudnn"]
-cosyvoice3 = ["dep:talechime-cosyvoice3", "talechime-cosyvoice3/ort", "dep:candle-core", "dep:hound", "dep:rubato"]
+cosyvoice3 = ["dep:talechime-cosyvoice3", "talechime-cosyvoice3/ort", "dep:candle-core", "pcm-resampling"]
 cosyvoice3-metal = ["cosyvoice3", "talechime-cosyvoice3/metal", "dep:candle-metal-kernels"]
 cosyvoice3-cuda = ["cosyvoice3", "talechime-cosyvoice3/cuda"]
 default = ["moss-nano-candle"]
-asr = ["dep:talechime-qwen3-asr", "dep:candle-core", "dep:ort", "dep:kaldi-fbank", "dep:rubato", "dep:hound"]
-moss = ["dep:sentencepiece-rs", "dep:hound", "dep:rubato", "dep:talechime-moss-tts", "dep:candle-core"]
+asr = ["dep:talechime-qwen3-asr", "dep:candle-core", "dep:talechime-ort", "dep:kaldi-fbank", "pcm-resampling"]
+moss = ["dep:sentencepiece-rs", "pcm-resampling", "dep:talechime-moss-tts", "dep:candle-core"]
 moss-nano-candle = ["moss"]
 moss-nano-candle-metal = ["moss-nano-candle", "talechime-moss-tts/metal", "dep:candle-metal-kernels"]
 moss-nano-candle-cuda = ["moss-nano-candle", "talechime-moss-tts/cuda"]
 moss-candle = ["moss"]
 moss-candle-cuda = ["moss-candle", "talechime-moss-tts/cuda"]
 moss-candle-metal = ["moss-candle", "talechime-moss-tts/metal", "dep:candle-metal-kernels"]
-qwen = ["dep:talechime-qwen3-tts", "dep:hound", "dep:rubato"]
+qwen = ["dep:talechime-qwen3-tts", "pcm-resampling"]
 qwen-metal = ["qwen", "talechime-qwen3-tts/metal", "dep:candle-metal-kernels"]
 qwen-cuda = ["qwen", "talechime-qwen3-tts/cuda"]
-voxcpm = ["dep:talechime-voxcpm", "dep:candle-core", "dep:hound", "dep:rubato"]
+voxcpm = ["dep:talechime-voxcpm", "dep:candle-core", "pcm-resampling"]
 voxcpm-cuda = ["voxcpm", "talechime-voxcpm/cuda"]
 voxcpm-metal = ["voxcpm", "talechime-voxcpm/metal", "dep:candle-metal-kernels"]
-omnivoice = ["dep:talechime-omnivoice", "dep:hound", "dep:rubato"]
+omnivoice = ["dep:talechime-omnivoice", "pcm-resampling"]
 omnivoice-cuda = ["omnivoice", "talechime-omnivoice/cuda"]
 omnivoice-metal = ["omnivoice", "talechime-omnivoice/metal", "dep:candle-metal-kernels"]
 
@@ -53,26 +54,21 @@ kaldi-fbank = { workspace = true, optional = true }
 talechime-qwen3-tts = { workspace = true, optional = true }
 talechime-core = { path = "../talechime-core", version = "0.7.0" }
 talechime-protocol = { path = "../talechime-protocol", version = "0.5.0" }
-ort = { workspace = true, optional = true }
+talechime-ort = { workspace = true, optional = true }
 sentencepiece-rs = { version = "0.2.2", optional = true }
 hound = { workspace = true, optional = true }
-rubato = { version = "0.16", optional = true }
+audioadapter-buffers = { workspace = true, optional = true }
+rubato = { workspace = true, optional = true }
 anyhow.workspace = true
-thiserror.workspace = true
-fs2 = "0.4"
-zip.workspace = true
 hf-hub.workspace = true
-reqwest.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio.workspace = true
 dirs.workspace = true
 sha2.workspace = true
+hex.workspace = true
 tempfile.workspace = true
-vibrato = { workspace = true, optional = true }
-flate2 = { workspace = true, optional = true }
-tar = { workspace = true, optional = true }
 
 [[example]]
 name = "moss"
@@ -100,7 +96,7 @@ tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
 candle-core.workspace = true
 hound.workspace = true
-httpmock = "0.9.0"
+httpmock = "0.9.1"
 
 [[example]]
 name = "kokoro_lifecycle"

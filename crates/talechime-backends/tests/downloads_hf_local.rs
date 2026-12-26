@@ -168,7 +168,7 @@ async fn gateway_failure_is_reported_as_network_error() {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 // Exercise the real HTTP cache path even when the Hub advertises Xet.

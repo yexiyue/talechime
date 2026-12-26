@@ -2,7 +2,7 @@
 name = "talechime-indextts"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version.workspace = true
 license = "Apache-2.0"
 description = "Native Candle IndexTTS 2.5 inference from converted official checkpoints"
 repository = "https://github.com/yexiyue/talechime"
@@ -28,7 +28,7 @@ metal = [
 candle-nn.workspace = true
 candle-core.workspace = true
 candle-transformers.workspace = true
-tokenizers = { workspace = true, features = ["fancy-regex"] }
+tokenizers.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true
@@ -37,6 +37,7 @@ rustfft.workspace = true
 hound.workspace = true
 vibrato.workspace = true
 sha2.workspace = true
+hex.workspace = true
 talechime-text.workspace = true
 
 [dev-dependencies]

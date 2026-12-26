@@ -15,6 +15,7 @@ import urllib.request
 ROOT = Path(os.environ.get("TALECHIME_RELEASE_SOURCE", Path(__file__).resolve().parents[2])).resolve()
 PACKAGES = (
     "talechime-text",
+    "talechime-ort",
     "talechime-protocol",
     # Cargo resolves dev-dependencies when packaging too (VoxCPM uses core).
     "talechime-core",

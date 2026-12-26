@@ -31,7 +31,7 @@ fn public_corpus_records_official_matches_and_differences() -> Result<()> {
         let id = case["id"].as_str().unwrap();
         let text = case["source_text"].as_str().unwrap();
         assert_eq!(
-            format!("{:x}", Sha256::digest(text.as_bytes())),
+            hex::encode(Sha256::digest(text.as_bytes())),
             case["source_sha256"]
         );
         let variant = case["variant"].as_str().unwrap();

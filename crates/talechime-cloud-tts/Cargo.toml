@@ -2,7 +2,7 @@
 name = "talechime-cloud-tts"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version.workspace = true
 license = "Apache-2.0"
 description = "Independent cloud speech synthesis clients for Talechime"
 repository = "https://github.com/yexiyue/talechime"

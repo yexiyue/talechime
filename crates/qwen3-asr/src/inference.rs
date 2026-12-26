@@ -143,7 +143,7 @@ impl AsrInference {
             .map_err(AsrError::ModelLoad)?;
 
         info!("Loading tokenizer...");
-        let tokenizer = tokenizers::Tokenizer::from_file(tokenizer_path)
+        let tokenizer = tokenizers::from_file(tokenizer_path)
             .map_err(|e| anyhow::anyhow!("tokenizer load failed: {}", e))
             .map_err(AsrError::ModelLoad)?;
 
@@ -399,7 +399,7 @@ impl AsrInferenceInner {
     ) -> anyhow::Result<TranscribeResult> {
         let raw_text = self
             .tokenizer
-            .decode(generated_ids, true)
+            .decode(generated_ids, &tokenizers::DecodeOptions::default())
             .map_err(|e| anyhow::anyhow!("decode: {}", e))?;
 
         let (lang, text) = if language.is_some() {
@@ -412,11 +412,11 @@ impl AsrInferenceInner {
             let text_ids: Vec<u32> = generated_ids[sep_pos + 1..].to_vec();
             let lang_raw = self
                 .tokenizer
-                .decode(&lang_ids, true)
+                .decode(&lang_ids, &tokenizers::DecodeOptions::default())
                 .map_err(|e| anyhow::anyhow!("decode lang: {}", e))?;
             let text_raw = self
                 .tokenizer
-                .decode(&text_ids, true)
+                .decode(&text_ids, &tokenizers::DecodeOptions::default())
                 .map_err(|e| anyhow::anyhow!("decode text: {}", e))?;
             let lang = lang_raw
                 .strip_prefix("language ")
@@ -470,9 +470,10 @@ impl AsrInferenceInner {
             let prefix = format!("language {}<asr_text>", capitalize_first(lang));
             let enc = self
                 .tokenizer
-                .encode(prefix.as_str(), false)
+                .encode(prefix.as_str(), &tokenizers::EncodeOptions::no_specials())
+                .wait()
                 .map_err(|e| anyhow::anyhow!("encode: {}", e))?;
-            tokens.extend(enc.get_ids().iter().map(|&id| id as i64));
+            tokens.extend(enc[0].ids().iter().map(|&id| id as i64));
         } else {
             tokens.push(TOK_ASSISTANT);
             tokens.push(TOK_NEWLINE);
@@ -484,9 +485,10 @@ impl AsrInferenceInner {
         {
             let enc = self
                 .tokenizer
-                .encode(prefix, false)
+                .encode(prefix, &tokenizers::EncodeOptions::no_specials())
+                .wait()
                 .map_err(|e| anyhow::anyhow!("encode prefix: {}", e))?;
-            tokens.extend(enc.get_ids().iter().map(|&id| id as i64));
+            tokens.extend(enc[0].ids().iter().map(|&id| id as i64));
         }
 
         Ok((tokens, audio_start_pos))

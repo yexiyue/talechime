@@ -23,7 +23,7 @@ impl TemporaryReference {
         );
         let expected = std::env::var("TALECHIME_QWEN_STATE_REFERENCE_SHA256")?;
         anyhow::ensure!(
-            format!("{:x}", Sha256::digest(std::fs::read(&path)?)) == expected,
+            hex::encode(Sha256::digest(std::fs::read(&path)?)) == expected,
             "cross-reference fixture changed"
         );
         validate_wav(&path)?;

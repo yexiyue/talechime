@@ -1,7 +1,7 @@
 //! Concrete model adapters. The core and reader never import inference types.
 /// Shared text/conditioning semantics. Bump when a change can alter saved speech
 /// without changing the selected model's immutable resource revision.
-pub const TEXT_SEMANTICS_REVISION: &str = "official-backend-text-v3";
+pub const TEXT_SEMANTICS_REVISION: &str = "official-backend-text-v4";
 #[cfg(feature = "asr")]
 pub mod asr;
 #[cfg(any(
@@ -44,6 +44,8 @@ pub mod qwen;
     feature = "moss"
 ))]
 pub mod reference;
+#[cfg(feature = "pcm-resampling")]
+mod resample;
 mod resources;
 pub use resources::pinned::{PinnedFile, PinnedManifest, PinnedScan};
 pub use resources::removal::{RemovalPlan, RemovalReport, RemovalTarget};

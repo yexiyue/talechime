@@ -1,9 +1,8 @@
 use std::{fs, path::Path};
 
-use candle_core::quantized::gguf_file;
 use candle_core::{Device, Tensor};
 use serde::Deserialize;
-use tokenizers::{AddedToken, Tokenizer};
+use tokenizers::Tokenizer;
 
 use crate::{
     BoolTensor2,
@@ -29,7 +28,7 @@ pub use voice_design::{
     ACCENTS, AGES, DIALECTS, GENDERS, PITCHES, STYLES, contains_cjk, resolve_instruct,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Frontend {
     tokenizer: Tokenizer,
     num_audio_codebook: usize,
@@ -177,48 +176,58 @@ const OMNIVOICE_GGUF_SPECIAL_KEYS: [&str; 7] = [
     "omnivoice.special.text_end",
 ];
 
-fn register_omnivoice_gguf_specials(
-    tokenizer: &mut Tokenizer,
-    content: &gguf_file::Content,
-) -> Result<()> {
-    let mut specials = Vec::with_capacity(OMNIVOICE_GGUF_SPECIAL_KEYS.len());
-    let mut expected_ids = Vec::with_capacity(OMNIVOICE_GGUF_SPECIAL_KEYS.len());
-    for key in OMNIVOICE_GGUF_SPECIAL_KEYS {
-        let id = gguf_u32(content, key)?;
-        let token = tokenizer.id_to_token(id).ok_or_else(|| {
-            OmniVoiceError::InvalidData(format!(
-                "GGUF special `{key}` id {id} is missing from the tokenizer vocab"
-            ))
-        })?;
-        if token.is_empty() {
+impl std::fmt::Debug for Frontend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frontend")
+            .field("num_audio_codebook", &self.num_audio_codebook)
+            .field("audio_mask_id", &self.audio_mask_id)
+            .field("frame_rate", &self.frame_rate)
+            .finish_non_exhaustive()
+    }
+}
+
+fn gguf_tokenizer(mut config: serde_json::Value, ids: &[u32]) -> Result<Tokenizer> {
+    // Preserve the order of added tokens. The reader replays them to assign IDs.
+    let mut added: Vec<serde_json::Value> = match config.get_mut("added_tokens") {
+        Some(tokens) => serde_json::from_value(tokens.take())?,
+        None => Vec::new(),
+    };
+    let vocab = config["model"]["vocab"].as_object();
+    let mut expected = Vec::with_capacity(ids.len());
+    for &id in ids {
+        let index = added.iter().position(|token| token["id"] == id);
+        let token = index
+            .and_then(|i| added[i]["content"].as_str())
+            .or_else(|| {
+                vocab?
+                    .iter()
+                    .find(|(_, v)| **v == id)
+                    .map(|(key, _)| key.as_str())
+            })
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| OmniVoiceError::InvalidData(format!("missing GGUF special token {id}")))?
+            .to_owned();
+        let entry = serde_json::json!({
+            "id": id, "content": token, "special": true, "normalized": false,
+            "single_word": false, "lstrip": false, "rstrip": false, "control": false
+        });
+        if let Some(i) = index {
+            added[i] = entry;
+        } else {
+            added.push(entry);
+        }
+        expected.push((id, token));
+    }
+    config["added_tokens"] = added.into();
+    let tokenizer = tokenizers::from_str(&config.to_string())?;
+    for (id, token) in expected {
+        if tokenizer.token_to_id(&token) != Some(id) {
             return Err(OmniVoiceError::InvalidData(format!(
-                "GGUF special `{key}` id {id} has an empty vocab string"
+                "GGUF special {token} shifted from {id}"
             )));
         }
-        specials.push(
-            AddedToken::from(&token, true)
-                .normalized(false)
-                .lstrip(false)
-                .rstrip(false)
-                .single_word(false),
-        );
-        expected_ids.push((key, token, id));
     }
-    // tokenizers 0.23 takes owned AddedToken items (0.22 accepted references).
-    tokenizer.add_special_tokens(&specials);
-    for (key, token, expected_id) in expected_ids {
-        let actual_id = tokenizer.token_to_id(&token).ok_or_else(|| {
-            OmniVoiceError::InvalidData(format!(
-                "GGUF special `{key}` token `{token}` was not registered"
-            ))
-        })?;
-        if actual_id != expected_id {
-            return Err(OmniVoiceError::InvalidData(format!(
-                "GGUF special `{key}` id shifted from {expected_id} to {actual_id}"
-            )));
-        }
-    }
-    Ok(())
+    Ok(tokenizer)
 }
 
 impl Frontend {
@@ -233,15 +242,21 @@ impl Frontend {
             let root = runtime
                 .model_root()
                 .ok_or_else(|| OmniVoiceError::InvalidData("GGUF model root is missing".into()))?;
-            let mut tokenizer = Tokenizer::from_file(root.join("tokenizer.json"))?;
-            register_omnivoice_gguf_specials(&mut tokenizer, &content)?;
+            let ids = OMNIVOICE_GGUF_SPECIAL_KEYS
+                .into_iter()
+                .map(|key| gguf_u32(&content, key))
+                .collect::<Result<Vec<_>>>()?;
+            let tokenizer = gguf_tokenizer(
+                serde_json::from_slice(&fs::read(root.join("tokenizer.json"))?)?,
+                &ids,
+            )?;
             let model_config = ModelConfigFile {
                 num_audio_codebook: runtime.contracts().num_audio_codebooks,
                 audio_mask_id: runtime.contracts().audio_mask_id,
             };
             (tokenizer, model_config)
         } else {
-            let tokenizer = Tokenizer::from_file(runtime.text_tokenizer()?.tokenizer_path())?;
+            let tokenizer = tokenizers::from_file(runtime.text_tokenizer()?.tokenizer_path())?;
             let model_config: ModelConfigFile =
                 serde_json::from_str(&fs::read_to_string(runtime.generator()?.config_path())?)?;
             (tokenizer, model_config)
@@ -474,8 +489,14 @@ impl Frontend {
             lang.clone().unwrap_or_else(|| "None".to_string()),
             instruct.clone().unwrap_or_else(|| "None".to_string())
         ));
-        let style_encoding = self.tokenizer.encode(style_text.clone(), false)?;
-        let style_token_ids = style_encoding.get_ids().to_vec();
+        let style_encoding = self
+            .tokenizer
+            .encode(
+                style_text.clone(),
+                &tokenizers::EncodeOptions::no_specials(),
+            )
+            .wait()?;
+        let style_token_ids = style_encoding[0].ids().to_vec();
 
         let full_text = combine_text(text, ref_text.as_deref());
         let text_prompt = format!("<|text_start|>{full_text}<|text_end|>");
@@ -592,8 +613,11 @@ impl Frontend {
             lang.clone().unwrap_or_else(|| "None".to_string()),
             instruct.clone().unwrap_or_else(|| "None".to_string())
         ));
-        let style_encoding = self.tokenizer.encode(style_text, false)?;
-        let style_token_ids = style_encoding.get_ids().to_vec();
+        let style_encoding = self
+            .tokenizer
+            .encode(style_text, &tokenizers::EncodeOptions::no_specials())
+            .wait()?;
+        let style_token_ids = style_encoding[0].ids().to_vec();
 
         let full_text = combine_text(text, ref_text.as_deref());
         let text_prompt = format!("<|text_start|>{full_text}<|text_end|>");
@@ -720,7 +744,11 @@ impl Frontend {
     }
 
     pub fn count_text_tokens(&self, text: &str) -> Result<usize> {
-        Ok(self.tokenizer.encode(text, true)?.len())
+        Ok(self
+            .tokenizer
+            .encode(text, &tokenizers::EncodeOptions::default())
+            .wait()?[0]
+            .len())
     }
 }
 
@@ -867,10 +895,32 @@ mod tests {
     use super::{checked_duration_tokens, validate_generation_config, validate_generation_scalars};
     use crate::contracts::GenerationConfig;
 
+    #[test]
+    fn gguf_specials_keep_base_and_added_ids() {
+        let config = serde_json::json!({
+            "version":"1.0",
+            "model":{"type":"BPE","vocab":{"a":0,"<text>":1},"merges":[]},
+            "added_tokens":[{"id":2,"content":"<end>","special":false,"single_word":false,"lstrip":false,"rstrip":false,"normalized":true}]
+        });
+        assert!(super::gguf_tokenizer(config.clone(), &[3]).is_err());
+        let tokenizer = super::gguf_tokenizer(config, &[1, 2]).unwrap();
+        let encoded = tokenizer
+            .encode("<text>a<end>", &tokenizers::EncodeOptions::no_specials())
+            .wait()
+            .unwrap();
+        assert_eq!(encoded[0].ids(), &[1, 0, 2]);
+        assert_eq!(
+            tokenizer
+                .decode(encoded[0].ids(), &tokenizers::DecodeOptions::default())
+                .unwrap(),
+            "a"
+        );
+    }
+
     fn fixture_frontend(fixture: &serde_json::Value) -> super::Frontend {
         use super::*;
         Frontend {
-            tokenizer: Tokenizer::from_bytes(serde_json::to_vec(&fixture["tokenizer"]).unwrap())
+            tokenizer: tokenizers::from_bytes(serde_json::to_vec(&fixture["tokenizer"]).unwrap())
                 .unwrap(),
             num_audio_codebook: 8,
             audio_mask_id: 1024,

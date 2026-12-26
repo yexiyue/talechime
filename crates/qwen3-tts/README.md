@@ -31,7 +31,7 @@ flowchart LR
 - `profiling`: optional Chrome trace output for diagnostics.
 
 GPU features are platform-specific; do not use `--all-features` across platforms.
-All three Candle packages are pinned to 0.11.0 in the workspace. Explicit device
+All three Candle packages are pinned to 0.11.1 in the workspace. Explicit device
 requests fail if initialization fails; only Auto may fall back to CPU.
 
 ## Local changes

@@ -37,7 +37,7 @@
 use crate::gpt2::{Gpt2Cache, Gpt2Model};
 use candle_core::{DType, Result, Tensor};
 use candle_nn::{Embedding, LayerNorm, Linear, Module};
-use rand::Rng;
+use rand::RngExt;
 use rand::rngs::StdRng;
 
 #[derive(Debug, Clone)]

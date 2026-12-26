@@ -18,7 +18,7 @@ use crate::w2v_bert::{self, Wav2Vec2Bert};
 use crate::weights::Weights;
 use candle_core::{DType, Device, Result, Tensor};
 use rand::rngs::StdRng;
-use rand::{Rng, RngCore, SeedableRng};
+use rand::{Rng, RngExt, SeedableRng};
 
 /// Generation options; defaults mirror `infer_generator`'s kwargs.
 #[derive(Debug, Clone)]

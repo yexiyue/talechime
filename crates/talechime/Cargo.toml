@@ -2,7 +2,7 @@
 name = "talechime"
 version = "0.7.1"
 edition = "2024"
-rust-version = "1.89"
+rust-version.workspace = true
 license = "MIT"
 default-run = "talechime"
 description = "Local speech synthesis, continuous listening and JSON Lines worker"

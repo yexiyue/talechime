@@ -188,15 +188,16 @@ fn prepare_case(args: &Args) -> Result<()> {
         ),
     ]);
     candle_core::safetensors::save(&features, args.case.join("frontend.safetensors"))?;
-    let tokenizer = tokenizers::Tokenizer::from_file(args.model.join("tokenizer/tokenizer.json"))
+    let tokenizer = tokenizers::from_file(args.model.join("tokenizer/tokenizer.json"))
         .map_err(|e| anyhow::anyhow!("load tokenizer: {e}"))?;
     let encode = |text: &str| -> Result<Tensor> {
         let encoded = tokenizer
-            .encode(text, false)
+            .encode(text, &tokenizers::EncodeOptions::no_specials())
+            .wait()
             .map_err(|e| anyhow::anyhow!("tokenize: {e}"))?;
         Ok(Tensor::from_slice(
-            encoded.get_ids(),
-            (1, encoded.len()),
+            encoded[0].ids(),
+            (1, encoded[0].len()),
             device,
         )?)
     };
@@ -510,8 +511,8 @@ fn main() -> Result<()> {
 
     let mut report = json!({
         "impl": "rust-candle",
-        "candle": "0.11.0",
-        "ort": "rc.13",
+        "candle": "0.11.1",
+        "ort": "rc.15",
         "label": args.label,
         "device": args.device,
         "mode": args.mode,

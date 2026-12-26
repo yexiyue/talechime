@@ -26,9 +26,10 @@ pub fn text_prompt(
     let mut rows = Vec::new();
     let mut encode = |text: &str| -> anyhow::Result<()> {
         for &token in tokenizer
-            .encode(text, false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .get_ids()
+            .encode(text, &tokenizers::EncodeOptions::no_specials())
+            .wait()
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?[0]
+            .ids()
         {
             let mut row = vec![config.audio_pad_code; config.n_vq + 1];
             row[0] = token;
@@ -57,9 +58,10 @@ pub fn text_prompt(
         row[0] = config.audio_end_token_id;
         rows.push(row);
         for &token in tokenizer
-            .encode(after, false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .get_ids()
+            .encode(after, &tokenizers::EncodeOptions::no_specials())
+            .wait()
+            .map_err(|e| anyhow::anyhow!(e.to_string()))?[0]
+            .ids()
         {
             let mut row = vec![config.audio_pad_code; config.n_vq + 1];
             row[0] = token;
@@ -89,7 +91,7 @@ mod official_fixture_tests {
         let dir = PathBuf::from(std::env::var("MOSS_VOICEDESIGN_DIR")?);
         let config: SpeechConfig =
             serde_json::from_slice(&std::fs::read(dir.join("config.json"))?)?;
-        let tokenizer = Tokenizer::from_file(dir.join("tokenizer.json"))
+        let tokenizer = tokenizers::from_file(dir.join("tokenizer.json"))
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../tests/fixtures/voicedesign-corpus-prompt.json"
@@ -120,7 +122,7 @@ mod official_fixture_tests {
         let dir = PathBuf::from(std::env::var("MOSS_VOICEDESIGN_DIR")?);
         let config: SpeechConfig =
             serde_json::from_slice(&std::fs::read(dir.join("config.json"))?)?;
-        let tokenizer = Tokenizer::from_file(dir.join("tokenizer.json"))
+        let tokenizer = tokenizers::from_file(dir.join("tokenizer.json"))
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../tests/fixtures/voicedesign-official-prompt.json"

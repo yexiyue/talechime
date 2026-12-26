@@ -6,7 +6,7 @@ Code license: Apache-2.0 (LICENSE).
 
 Only the inference library and manifest assets are included. No CLI, server,
 model downloader, private Candle fork, FlashAttention, Vulkan/WGPU or automatic
-ASR dependency remains. All inference uses workspace Candle 0.11.0.
+ASR dependency remains. All inference uses workspace Candle 0.11.1.
 Reference transcripts are required; optional quantized embedding lookup uses
 standard Candle dequantization. Debug/reference comparison helpers remain to
 validate parity. Timing accumulation is disabled unless explicitly requested.
@@ -30,7 +30,7 @@ CUDA builds compile PTX using the existing CUDA toolkit at build time. Runtime
 inference loads that PTX through Candle; it does not compile using NVRTC.
 CPU and Metal builds do not invoke the CUDA build step. Unvalidated geometry,
 precision, layouts and devices below compute capability 8 retain Candle's path.
-The original upstream import used Candle 0.9.2; Talechime uses workspace 0.11.0.
+The original upstream import used Candle 0.9.2; Talechime uses workspace 0.11.1.
 
 ## Official input-condition comparison (2026-11-11, unreleased)
 

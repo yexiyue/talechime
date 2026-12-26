@@ -53,8 +53,7 @@ mod tests {
     #[ignore = "requires the fixed Realtime tokenizer"]
     fn public_corpus_matches_official_with_actual_tokenizer() -> anyhow::Result<()> {
         let path = std::env::var("MOSS_REALTIME_TOKENIZER")?;
-        let tokenizer =
-            tokenizers::Tokenizer::from_file(path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+        let tokenizer = tokenizers::from_file(path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/realtime-corpus-prompt.json"
         ))?;
@@ -63,9 +62,10 @@ mod tests {
         for case in cases {
             let encode = |s: &str| -> anyhow::Result<Vec<u32>> {
                 Ok(tokenizer
-                    .encode(s, false)
-                    .map_err(|e| anyhow::anyhow!(e.to_string()))?
-                    .get_ids()
+                    .encode(s, &tokenizers::EncodeOptions::no_specials())
+                    .wait()
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?[0]
+                    .ids()
                     .to_vec())
             };
             let text = encode(case["source_text"].as_str().unwrap())?;

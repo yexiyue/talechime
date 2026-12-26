@@ -262,7 +262,7 @@ fn scan_entries(
         paths,
         missing,
         first_missing,
-        fingerprint: format!("{:x}", fingerprint.finalize()),
+        fingerprint: hex::encode(fingerprint.finalize()),
     })
 }
 
@@ -279,16 +279,27 @@ pub(crate) fn sha256_of(path: &Path) -> anyhow::Result<String> {
 
 fn hash_file(file: &mut impl Read, cancelled: impl Fn() -> bool) -> anyhow::Result<String> {
     let mut hash = Sha256::new();
+    update_hash(&mut hash, file, cancelled)?;
+    Ok(hex::encode(hash.finalize()))
+}
+
+pub(crate) fn update_hash(
+    hash: &mut Sha256,
+    file: &mut impl Read,
+    cancelled: impl Fn() -> bool,
+) -> anyhow::Result<()> {
     let mut buffer = [0u8; 65536];
     loop {
         anyhow::ensure!(!cancelled(), "model verification cancelled");
-        let count = file.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
+        let count = match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
         hash.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(())
 }
 
 /// Fetch pinned resources and return their logical names and verified Hub paths.
@@ -351,8 +362,8 @@ mod tests {
             .join(revision);
         std::fs::create_dir_all(&dir).unwrap();
         let manifest = serde_json::json!([
-            {"repo":"owner/model", "revision":revision, "filename":"a", "path":"a", "size":3, "sha256":format!("{:x}", Sha256::digest(b"abc"))},
-            {"repo":"owner/model", "revision":revision, "filename":"b", "path":"b", "size":3, "sha256":format!("{:x}", Sha256::digest(b"xyz"))}
+            {"repo":"owner/model", "revision":revision, "filename":"a", "path":"a", "size":3, "sha256":hex::encode(Sha256::digest(b"abc"))},
+            {"repo":"owner/model", "revision":revision, "filename":"b", "path":"b", "size":3, "sha256":hex::encode(Sha256::digest(b"xyz"))}
         ]).to_string();
         std::fs::write(dir.join("a"), b"abc").unwrap();
         let first = ResourcePlan::scan("test", &[&manifest], &downloads)
@@ -397,7 +408,7 @@ mod tests {
         std::fs::write(&path, b"abc").unwrap();
         let manifest = serde_json::json!([{"repo":"owner/shared", "revision":revision,
             "filename":"weights.bin", "path":"model.bin", "size":3,
-            "sha256":format!("{:x}", Sha256::digest(b"abc"))}])
+            "sha256":hex::encode(Sha256::digest(b"abc"))}])
         .to_string();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o555)).unwrap();
@@ -443,7 +454,7 @@ mod tests {
             manifests.push(
                 serde_json::json!([{"repo": repo, "revision": revision,
                 "filename": "config.json", "path": "config.json", "size": content.len(),
-                "sha256": format!("{:x}", Sha256::digest(content))}])
+                "sha256": hex::encode(Sha256::digest(content))}])
                 .to_string(),
             );
             paths.push(path);
@@ -515,7 +526,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, content).unwrap();
             entries.push(serde_json::json!({"repo": repo, "revision": revision, "filename": filename,
-                "path": logical, "size": content.len(), "sha256": format!("{:x}", Sha256::digest(content))}));
+                "path": logical, "size": content.len(), "sha256": hex::encode(Sha256::digest(content))}));
         }
         let manifest = serde_json::to_string(&entries).unwrap();
         let (progress, receiver) = mpsc::channel(1);
@@ -626,7 +637,7 @@ mod tests {
         std::fs::write(&path, &contents).unwrap();
         assert_eq!(
             sha256_of(&path).unwrap(),
-            format!("{:x}", Sha256::digest(&contents))
+            hex::encode(Sha256::digest(&contents))
         );
     }
 

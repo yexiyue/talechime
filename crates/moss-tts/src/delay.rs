@@ -77,7 +77,7 @@ impl DelayModel {
             .collect::<candle_core::Result<_>>()?;
         let backbone = Transformer::load(&config.language_config, vb.pp("language_model"), true)?;
         let tokenizer =
-            Tokenizer::from_file(tokenizer_path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+            tokenizers::from_file(tokenizer_path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         Ok(Self {
             config,
             tokenizer,

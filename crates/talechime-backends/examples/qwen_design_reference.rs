@@ -89,9 +89,9 @@ async fn main() -> anyhow::Result<()> {
             "outcome":"success","synthesis_seconds":elapsed,
             "audio_seconds":audio.samples.len() as f64 / f64::from(audio.sample_rate),
             "first_pcm_seconds":elapsed,"delivery_boundary":"segment_delivery_first_pcm",
-            "output_sha256":format!("{:x}",pcm_digest.finalize()),"observations":[],
+            "output_sha256":hex::encode(pcm_digest.finalize()),"observations":[],
             "artifacts":[{"path":name,"kind":"audio_pcm16","bytes":bytes.len(),
-                "sha256":format!("{:x}",Sha256::digest(&bytes)),"derived_from":null}]}),
+                "sha256":hex::encode(Sha256::digest(&bytes)),"derived_from":null}]}),
         )?;
     }
     event("terminal", json!({"outcome":"success"}))

@@ -118,7 +118,7 @@ fn identity(source: &Path, size: u64) -> anyhow::Result<String> {
         }
         hash.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex::encode(hash.finalize()))
 }
 
 /// Inventory explicit local sources without reading beyond their own subtrees.
@@ -179,7 +179,16 @@ fn resource_root(root: &Path) -> anyhow::Result<PathBuf> {
     Ok(root)
 }
 
-fn id_lock(root: &Path, entry: &ResourceIdentity) -> anyhow::Result<File> {
+struct IdentityLock(File);
+
+impl Drop for IdentityLock {
+    fn drop(&mut self) {
+        // A concurrently spawned child can briefly retain the file descriptor.
+        let _ = self.0.unlock();
+    }
+}
+
+fn id_lock(root: &Path, entry: &ResourceIdentity) -> anyhow::Result<IdentityLock> {
     let directory = entry
         .destination(root)?
         .parent()
@@ -196,7 +205,7 @@ fn id_lock(root: &Path, entry: &ResourceIdentity) -> anyhow::Result<File> {
     file.try_lock().map_err(|error| {
         anyhow::anyhow!("another importer owns this resource identity: {error}")
     })?;
-    Ok(file)
+    Ok(IdentityLock(file))
 }
 
 fn staging_path(parent: &Path, kind: &str) -> anyhow::Result<PathBuf> {

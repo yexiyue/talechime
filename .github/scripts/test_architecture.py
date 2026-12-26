@@ -23,10 +23,15 @@ class ArchitectureTests(unittest.TestCase):
             features = manifest(name)['features']
             self.assertTrue(retired.isdisjoint(features))
         backends = manifest('talechime-backends')
-        self.assertNotIn('dep:ort', backends['features']['moss'])
+        self.assertNotIn('dep:talechime-ort', backends['features']['moss'])
         self.assertIn('dep:talechime-moss-tts', backends['features']['moss'])
-        self.assertIn('dep:ort', backends['features']['asr'])
+        self.assertIn('dep:talechime-ort', backends['features']['asr'])
         self.assertIn('talechime-cosyvoice3/ort', backends['features']['cosyvoice3'])
+
+    def test_only_shared_runtime_owns_ort(self):
+        owners = [p.parent.name for p in (ROOT / 'crates').glob('*/Cargo.toml')
+                  if 'ort' in manifest(p.parent.name).get('dependencies', {})]
+        self.assertEqual(owners, ['talechime-ort'])
 
     def test_default_audio_requires_playback_feature(self):
         app = manifest('talechime')

@@ -16,7 +16,7 @@ fn regex(pattern: &str) -> Regex {
 fn substitute(
     input: &str,
     pattern: &Regex,
-    mut replacement: impl FnMut(&Captures<'_>) -> String,
+    mut replacement: impl FnMut(&Captures<'_, str>) -> String,
 ) -> anyhow::Result<String> {
     let mut output = String::with_capacity(input.len());
     let mut cursor = 0;
