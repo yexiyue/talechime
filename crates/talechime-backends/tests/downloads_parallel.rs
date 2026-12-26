@@ -107,10 +107,12 @@ impl Server {
                             ranges.lock().unwrap().push((start,end));
                             let cr = if ranged { format!("Content-Range: bytes {}-{end}/{SIZE}\r\n", if matches!(mode, Mode::BadRange) { start+1 } else { start }) } else { String::new() };
                             socket.write_all(format!("HTTP/1.1 {} OK\r\nContent-Length: {}\r\n{cr}Connection: close\r\n\r\n", if ranged {206} else {200}, end-start+1).as_bytes()).await?;
+                            // Delay before writes. Once the last byte is delivered the
+                            // client can immediately hand its permit to a new range.
                             for bytes in payload[start..=end].chunks(64*1024) {
+                                tokio::time::sleep(Duration::from_millis(3)).await;
                                 if matches!(mode, Mode::Corrupt) { let mut b=bytes.to_vec(); b[0]^=1; socket.write_all(&b).await?; }
                                 else { socket.write_all(bytes).await?; }
-                                tokio::time::sleep(Duration::from_millis(3)).await;
                             }
                             drop(active); Ok(())
                         });
@@ -216,7 +218,11 @@ async fn ranges_share_a_global_budget_across_clients_and_verify_bytes() {
     );
     assert_eq!(std::fs::read(ra.unwrap()).unwrap(), *a.payload);
     assert_eq!(std::fs::read(rb.unwrap()).unwrap(), *b.payload);
-    assert!((2..=4).contains(&counters.peak.load(Ordering::SeqCst)));
+    let peak = counters.peak.load(Ordering::SeqCst);
+    assert!(
+        (2..=4).contains(&peak),
+        "observed {peak} concurrent requests"
+    );
 }
 #[tokio::test]
 async fn dropping_transfer_checkpoints_sparse_ranges_and_new_client_resumes() {
