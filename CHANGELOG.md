@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 — 2026-12-26
+
+- Synthesize planned narration units, reuse cached readback audio and keep reference identities stable across repeated cloning requests.
+- Share one ONNX Runtime environment across sessions and unify PCM resampling for transcription and voice references. Update Candle to 0.11.1 and ONNX Runtime to 1.31.0.
+- **Breaking for SDK users:** Rust 1.99 is now required. Text processing uses v4 identities. Regenerate affected caches and revalidate voice quality before reusing prior rankings.
+
 ## 0.7.1 — 2026-12-26
 
 - Supersede the unpublished 0.7.0 tag. Fix the parallel download test fixture and run native builds alongside validation, reusing trusted main-branch dependency caches.
