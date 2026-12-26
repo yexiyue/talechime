@@ -150,11 +150,14 @@ Qwen 的设备传输与 CPU 采样策略分别负责；depthwise fast path 封�
 
 只保留 dist-workspace.toml，使用 cargo-dist 0.32.0 的原生 Cargo 构建。运行 `python3 .github/scripts/generate-release.py`、同脚本的 `--check` 和 `dist plan`。生成脚本使用固定版本 cargo-dist，再从 `dist-workspace.toml` 的 `required-host-jobs` 生成严格门禁；任何前置作业失败、取消或跳过都不能进入 host。原生 `dist generate --check` 通过 `allow-dirty = ["ci"]` 将 CI 定制交由此脚本检查。`.github/workflows/ci.yml` 在三个平台构建标准包、解压至隔离目录并执行无模型、无 CUDA 的帮助/握手检查；Mac 标准包编译全部 Metal 路径。许可证由 `.github/scripts/prepare-notices.py` 汇集到 target/third-party-licenses 并随包分发。
 
-应用 0.7.0 使用 `talechime-v0.7.0` 标签，独立于 crates.io 库发布。上一次应用 0.6.1 的发布入口为 `talechime-v0.6.1` 标签；Rust 库另由
-`talechime-libs-v0.6.1` 发布 facade 0.6.1，并复用 0.6.0 批次已发布的其余库，两类标签独立触发，不移动既有标签。发布流水线先运行 CPU CI 与三平台性能契约，
-再构建安装包；发布前的 `release-smoke.yml` 下载实际归档，在原生平台验证帮助、
+应用 0.7.1 使用 `talechime-v0.7.1` 标签，独立于 crates.io 库发布。上一次应用 0.6.1 的发布入口为 `talechime-v0.6.1` 标签；Rust 库另由
+`talechime-libs-v0.6.1` 发布 facade 0.6.1，并复用 0.6.0 批次已发布的其余库，两类标签独立触发，不移动既有标签。发布计划生成后，CPU CI、三平台性能契约与原生安装包构建并行运行；发布前的 `release-smoke.yml` 下载实际归档，在原生平台验证帮助、
 v7 握手与本地生成的同版本 shell/PowerShell 安装器，检查无模型权重及 CUDA 库。
 各阶段通过后才公开 GitHub Release 并更新 Homebrew tap。
+
+仅 main 写入 Rust 依赖缓存。手动在 main 运行 CI 时，安装测试矩阵会按目标平台为后续标签构建预热 dist 缓存。
+PR 和版本标签只读取可见的缓存，未命中时正常编译。CPU、性能契约与原生打包使用独立缓存，避免不同构建配置相互挤占同一个键。
+无需为每个标签额外启动预热任务。
 
 cargo-dist 0.32.0 只有一份 Cargo feature 列表，`dist-workspace.toml` 的基础列表因此
 使用 CPU 模型 feature；同文件的 `[talechime-release].macos-features` 保存 Metal 列表。

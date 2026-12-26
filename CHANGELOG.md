@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.7.0 — 2026-12-26
+## 0.7.1 — 2026-12-26
+
+- Supersede the unpublished 0.7.0 tag. Fix the parallel download test fixture and run native builds alongside validation, reusing trusted main-branch dependency caches.
 
 - Reuse local transcription and speaker embedding sessions, expose style limits and freeze resource plans before downloading.
 - Preview and confirm removal of one model or its interrupted downloads. Keep shared dependencies and recheck the cache before unlinking files. Hosts must exclude active work and warn users about other Hub clients.

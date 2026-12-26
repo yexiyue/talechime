@@ -16,6 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ReleaseGateTests(unittest.TestCase):
+    def test_parallel_builds_reject_unknown_dependencies(self):
+        header = '  build-local-artifacts:\n    needs:\n      - plan\n'
+        serial = header + '      - custom-ci\n      - custom-performance-contracts\n'
+        self.assertEqual(generator.parallel_builds(serial + '    if:'), header + '    if:')
+        with self.assertRaises(ValueError):
+            generator.parallel_builds(serial + '      - extra\n    if:')
+
     def test_every_prerequisite_must_succeed_in_committed_workflow(self):
         config = tomllib.loads((ROOT / 'dist-workspace.toml').read_text(encoding='utf-8'))
         required = config['talechime-release']['required-host-jobs']

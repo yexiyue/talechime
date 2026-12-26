@@ -29,6 +29,19 @@ def strict_host_gate(workflow, required_jobs):
     return workflow[:host.start()] + gate + host[0][environment.start():] + workflow[host.end():]
 
 
+def parallel_builds(workflow):
+    # Only remove validation dependencies from compilation. Publication still
+    # requires each check directly, even when compilation finishes first.
+    start = workflow.index('  build-local-artifacts:\n')
+    end = workflow.index('    if:', start)
+    header = workflow[start:end]
+    plan = '    needs:\n      - plan\n'
+    serial = plan + '      - custom-ci\n      - custom-performance-contracts\n'
+    if not header.endswith((serial, plan)):
+        raise ValueError('Review changed cargo-dist build prerequisites')
+    return workflow[:start] + header.replace(serial, plan) + workflow[end:]
+
+
 def generate(root, dist, check):
     config_path = root / 'dist-workspace.toml'
     workflow_path = root / '.github/workflows/talechime-v-release.yml'
@@ -48,7 +61,7 @@ def generate(root, dist, check):
         config_path.write_bytes(config_bytes.replace(marker, b''))
         subprocess.run([dist, 'generate', '--mode', 'ci'], cwd=root, check=True)
         generated = strict_host_gate(
-            workflow_path.read_text(encoding='utf-8'),
+            parallel_builds(workflow_path.read_text(encoding='utf-8')),
             config['talechime-release']['required-host-jobs'],
         ).encode('utf-8')
     finally:

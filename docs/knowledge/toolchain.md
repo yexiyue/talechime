@@ -408,3 +408,9 @@ M4 Pro / 24GB / Candle 0.11 的 release Q8 Metal 完整语料热测平均 RTF 0.
 ### 朗读计划审查约束
 
 CLI 的暂停、恢复和停止确认与事件接收并行轮询；不能在唯一事件接收循环中直接等待控制确认，否则可靠事件填满队列时会死锁。`SpeechPlan::validate_resume_byte` 统一检查已接受正文范围与 UTF-8 边界，CLI 在模型准备前调用。会话与播放器共享不可变 `SourceSnapshot` 的正文，不重复分配完整正文。宿主提供事件 sender 时，容量以 sender 为准，`ListeningOptions.event_capacity` 只控制库创建的队列。
+
+## 2026-12-26 · cargo-dist 0.32.0 发布并行与缓存
+
+0.6.1 的原生打包等待 CPU 与性能验证完成，且 cargo-dist-cache 只传递打包工具。现在生成器只解除原生构建对两项验证的等待，发布仍显式检查六项结果。失败时可能多耗用构建分钟数。用 generate-release.py --check 和 test_generate_release.py 检查生成结果与门禁。
+
+[GitHub 缓存范围](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)限制不同标签相互读取缓存，因此在 main 的安装矩阵与标签构建间使用相同目标键，详见[开发指南](../development.md)。工具链升级、容量淘汰仍可能导致冷构建；用 Restore native Rust dependencies 日志确认实际命中。
