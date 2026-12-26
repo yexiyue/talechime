@@ -1,0 +1,18 @@
+name: Native distribution toolchain
+description: Use the same Rust and dependency cache for installation tests and native archives
+inputs:
+  target:
+    description: Native Rust target triple
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Rust for ort-sys
+      shell: bash
+      run: |
+        rustup toolchain install 1.99.0 --profile minimal
+        echo 'RUSTUP_TOOLCHAIN=1.99.0' >> "$GITHUB_ENV"
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: dist-${{ inputs.target }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}

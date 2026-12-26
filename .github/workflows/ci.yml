@@ -72,11 +72,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/native-dist
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          shared-key: dist-${{ matrix.target }}
+          target: ${{ matrix.target }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'

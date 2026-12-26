@@ -414,3 +414,5 @@ CLI 的暂停、恢复和停止确认与事件接收并行轮询；不能在唯�
 0.6.1 的原生打包等待 CPU 与性能验证完成，且 cargo-dist-cache 只传递打包工具。现在生成器只解除原生构建对两项验证的等待，发布仍显式检查六项结果。失败时可能多耗用构建分钟数。用 generate-release.py --check 和 test_generate_release.py 检查生成结果与门禁。
 
 [GitHub 缓存范围](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)限制不同标签相互读取缓存，因此在 main 的安装矩阵与标签构建间使用相同目标键，详见[开发指南](../development.md)。工具链升级、容量淘汰仍可能导致冷构建；用 Restore native Rust dependencies 日志确认实际命中。
+
+Windows 2022 冷安装测试在 Rust 1.101 上由 ort-sys rc.13 将 DirectML.dll 链接到 dist/build 后，在复制到子目录时报路径不存在（任务 160566602487）。安装矩阵和原生归档统一用 CastGlean 的 Rust 1.99.0；常规 CI 保持 stable。升级前用 main 手动 CI 验证三平台隔离安装。

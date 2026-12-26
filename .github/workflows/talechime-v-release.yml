@@ -140,10 +140,9 @@ jobs:
         with:
           "python-version": "3.x"
       - name: "Restore native Rust dependencies"
-        uses: "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+        uses: "./.github/actions/native-dist"
         with:
-          "save-if": "false"
-          "shared-key": "dist-${{ matrix.targets[0] }}"
+          "target": "${{ matrix.targets[0] }}"
       - name: "Select native release features"
         run: "python .github/scripts/configure-release.py"
         shell: "bash"
