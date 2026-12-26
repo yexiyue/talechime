@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.8.0 — 2026-12-26
+## 0.8.1 — 2026-12-26
+
+- Supersede the unpublished 0.8.0 build. Link the macOS compiler runtime required by ONNX Runtime CoreML objects.
 
 - Synthesize planned narration units, reuse cached readback audio and keep reference identities stable across repeated cloning requests.
 - Share one ONNX Runtime environment across sessions and unify PCM resampling for transcription and voice references. Update Candle to 0.11.1 and ONNX Runtime to 1.31.0.

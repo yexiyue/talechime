@@ -9,3 +9,7 @@
 - ASR 和音色参考共用交错 PCM 转换。ASR 向上取整以覆盖末帧，参考音频按最近帧取整。Qwen 的质量档位和模型专用的变换保留在自己的实现中。Rodio 仅由播放层持有。ZIP 文件名解码失败按无效包返回。
 
 macOS ARM 使用无权重测试、隔离特性编译和桌面宿主编译验证。需要分别验证平台链接、真实设备播放、GPU 推理及端到端听感，不能由 CPU 测试推导。
+
+## 2026-12-26 · Apple Silicon 发布链接
+
+0.8.0 的 macOS 15 dist 构建在最终链接时找不到 `___isPlatformVersionAtLeast`。ORT 1.31 的 CoreML 静态对象调用此函数，Rust 的 `-nodefaultlibs` 省略了 Clang 默认运行库。由 [共享运行时](../../../crates/talechime-ort/build.rs) 从当前 Xcode 获取资源路径并链接 clang_rt.osx，避免各个宿主分别补参数。最小 C 程序在相同链接参数下复现，补库后运行成功；本机普通 Rust 测试原先也能通过，不能替代发布包链接。修复后共享环境测试已在 Apple Silicon 的 dist 配置通过。
