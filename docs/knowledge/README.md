@@ -10,6 +10,8 @@
 
 [只读回读](../readback.md)记录默认完整复核、显式启用 SenseVoice 增删初筛、复核范围和超时。
 
+[共享事务锁与临时目录并发回收](lessons/windows-voice-scratch-leases.md#2026-12-29-共享事务锁与临时目录并发回收)记录 Linux 检查点锁忙与音色租约回归。
+
 ## 内容索引
 
 | 记录 | 内容与适用边界 |

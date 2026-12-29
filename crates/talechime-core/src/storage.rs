@@ -26,8 +26,25 @@ pub(crate) fn save_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+pub(crate) struct FileLock(File);
+
+impl FileLock {
+    pub(crate) fn acquire(file: File) -> Result<Self, std::fs::TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // On Unix a concurrent fork can briefly retain a duplicate descriptor.
+        // Closing our copy alone would then leave the next transaction locked out.
+        let _ = self.0.unlock();
+    }
+}
+
 /// Shared files are locked only during a read/modify/write transaction.
-pub(crate) fn lock(path: &Path) -> std::io::Result<File> {
+pub(crate) fn lock(path: &Path) -> std::io::Result<FileLock> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -37,6 +54,20 @@ pub(crate) fn lock(path: &Path) -> std::io::Result<File> {
         .read(true)
         .write(true)
         .open(path)?;
-    file.try_lock().map_err(std::io::Error::other)?;
-    Ok(file)
+    FileLock::acquire(file).map_err(std::io::Error::other)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn transaction_ends_even_if_a_descriptor_is_still_open() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("checkpoint.lock");
+    let transaction = lock(&path)?;
+    // As with a descriptor inherited across fork, both handles share one lock.
+    let inherited = transaction.0.try_clone()?;
+    assert!(lock(&path).is_err());
+    drop(transaction);
+    let _next = lock(&path)?;
+    drop(inherited);
+    Ok(())
 }

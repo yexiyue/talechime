@@ -3,6 +3,7 @@ use super::{
     LibraryDiagnostic, LibraryInventory, TransferControl, VoiceAsset, VoiceId, VoiceLibrary,
     VoiceLibraryError as Error, VoiceSource, asset,
 };
+use crate::storage::FileLock;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::{
@@ -79,18 +80,24 @@ pub(super) struct Snapshot {
 
 /// One lease protects an entire batch without retaining one descriptor per WAV.
 pub(super) struct Scratch {
-    _lease: File,
+    _lease: FileLock,
     directory: tempfile::TempDir,
 }
 impl Scratch {
     pub fn new() -> Result<std::sync::Arc<Self>, Error> {
-        let directory = tempfile::Builder::new().prefix(SCRATCH_PREFIX).tempdir()?;
+        Self::new_in(&std::env::temp_dir())
+    }
+
+    fn new_in(root: &Path) -> Result<std::sync::Arc<Self>, Error> {
+        let directory = tempfile::Builder::new()
+            .prefix(SCRATCH_PREFIX)
+            .tempdir_in(root)?;
         let lease = File::options()
             .read(true)
             .write(true)
             .create_new(true)
             .open(directory.path().join(".lease"))?;
-        lease.try_lock().map_err(|_| Error::Busy)?;
+        let lease = FileLock::acquire(lease).map_err(|_| Error::Busy)?;
         Ok(std::sync::Arc::new(Self {
             _lease: lease,
             directory,
@@ -116,7 +123,7 @@ impl FrozenWav {
     }
 }
 
-pub(super) fn lock(library: &VoiceLibrary) -> Result<File, Error> {
+pub(super) fn lock(library: &VoiceLibrary) -> Result<FileLock, Error> {
     std::fs::create_dir_all(&library.root)?;
     let file = File::options()
         .create(true)
@@ -124,11 +131,10 @@ pub(super) fn lock(library: &VoiceLibrary) -> Result<File, Error> {
         .read(true)
         .write(true)
         .open(library.root.join(".lock"))?;
-    file.try_lock().map_err(|e| match e {
+    FileLock::acquire(file).map_err(|e| match e {
         std::fs::TryLockError::WouldBlock => Error::Busy,
         std::fs::TryLockError::Error(e) => e.into(),
-    })?;
-    Ok(file)
+    })
 }
 fn read_record(library: &VoiceLibrary, id: &str) -> Result<(VoiceAsset, Option<String>), Error> {
     asset::validate_id(id)?;
@@ -306,7 +312,7 @@ pub(super) fn publish(
         .read(true)
         .write(true)
         .open(staging.path().join(".lease"))?;
-    lease.try_lock().map_err(|_| Error::Busy)?;
+    let lease = FileLock::acquire(lease).map_err(|_| Error::Busy)?;
     let mut frozen = tempfile::NamedTempFile::new_in(staging.path())?;
     copy_checked(&mut File::open(wav)?, &mut frozen, &a, control)?;
     frozen.as_file().sync_all()?;
@@ -417,7 +423,7 @@ pub(super) fn recover_staging(library: &VoiceLibrary) -> Result<(), Error> {
             continue;
         }
         if let Ok(lease) = File::options().read(true).write(true).open(lease_path)
-            && lease.try_lock().is_ok()
+            && let Ok(lease) = FileLock::acquire(lease)
         {
             drop(lease);
             let _ = std::fs::remove_dir_all(path);
@@ -452,14 +458,22 @@ impl Write for Temporary {
     }
 }
 pub(super) fn temporary() -> Result<Temporary, Error> {
-    let scratch = Scratch::new()?;
+    temporary_in(&std::env::temp_dir())
+}
+
+fn temporary_in(root: &Path) -> Result<Temporary, Error> {
+    let scratch = Scratch::new_in(root)?;
     Ok(Temporary {
         file: scratch.file()?,
         _scratch: scratch,
     })
 }
 pub(super) fn recover_scratch() {
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+    recover_scratch_in(&std::env::temp_dir());
+}
+
+fn recover_scratch_in(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
     for entry in entries.flatten() {
@@ -485,7 +499,7 @@ pub(super) fn recover_scratch() {
         let lease_path = entry.path().join(".lease");
         if std::fs::symlink_metadata(&lease_path).is_ok_and(|m| m.is_file())
             && let Ok(lease) = File::options().read(true).write(true).open(lease_path)
-            && lease.try_lock().is_ok()
+            && let Ok(lease) = FileLock::acquire(lease)
         {
             // Scratch directories are unique. Windows requires releasing the handle first.
             drop(lease);
@@ -617,7 +631,7 @@ mod tests {
             .write(true)
             .open(staging.join(".lease"))
             .unwrap();
-        lease.try_lock().unwrap();
+        let lease = FileLock::acquire(lease).unwrap();
         VoiceLibrary::open(root.path()).unwrap();
         assert!(staging.exists());
         drop(lease);
@@ -641,22 +655,24 @@ mod tests {
     }
     #[test]
     fn abandoned_batch_scratch_is_reclaimed_without_removing_active_batches() {
-        let scratch = Scratch::new().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new_in(root.path()).unwrap();
         let Scratch {
             _lease: lease,
             directory,
         } = std::sync::Arc::try_unwrap(scratch).ok().unwrap();
         let path = directory.keep();
         age_directory(&path);
-        recover_scratch();
+        recover_scratch_in(root.path());
         assert!(path.exists());
         drop(lease);
-        recover_scratch();
+        recover_scratch_in(root.path());
         assert!(!path.exists());
     }
     #[test]
     fn old_scratch_is_reclaimed_only_after_its_owner_releases_the_lease() {
-        let scratch = temporary().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let scratch = temporary_in(root.path()).unwrap();
         let Temporary {
             file,
             _scratch: owner,
@@ -669,17 +685,13 @@ mod tests {
         // behind. NamedTempFile::drop would unlink it and refresh the directory age.
         let (file, content_path) = file.keep().unwrap();
         let path = owner.directory.keep();
-        owner
-            ._lease
-            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600))
-            .unwrap();
         age_directory(&path);
-        recover_scratch();
+        recover_scratch_in(root.path());
         assert!(path.exists());
         assert!(content_path.exists());
         drop(file);
         drop(owner._lease);
-        recover_scratch();
+        recover_scratch_in(root.path());
         assert!(!path.exists());
     }
 
