@@ -26,10 +26,7 @@ pub fn available_models(registry: &Registry, device: Device) -> anyhow::Result<V
                 .available_devices_for(&caps.backend, Some(&model))
                 .contains(&device)
         {
-            models.push(ModelKey {
-                backend: caps.backend,
-                model,
-            });
+            models.push(ModelKey::resolve(registry, &caps.backend, &model)?);
         }
     }
     Ok(models)
@@ -65,13 +62,16 @@ fn probe(scratch: &Path, device: Device) -> Outcome {
 async fn load(
     scratch: &Path,
     device: Device,
-    backend: String,
-    model: String,
+    key: ModelKey,
     hub_cache: PathBuf,
-    voices: PathBuf,
 ) -> anyhow::Result<(Engine, Registry)> {
-    ensure!(hub_cache.is_absolute() && voices.is_absolute());
+    ensure!(hub_cache.is_absolute());
     let registry = session_registry(scratch, hub_cache)?;
+    ensure!(
+        ModelKey::resolve(&registry, &key.backend, &key.model)? == key,
+        "model revision mismatch"
+    );
+    let ModelKey { backend, model, .. } = key;
     ensure!(
         registry
             .available_devices_for(&backend, Some(&model))
@@ -79,7 +79,7 @@ async fn load(
     );
     let mut options = ModelOptions::new(backend, registry.root());
     options.model = Some(model);
-    options.voices = Some(voices);
+    options.voices = Some(scratch.join("voices"));
     options.device = device;
     Ok((Engine::load(&registry, options, |_| {}).await?, registry))
 }
@@ -139,28 +139,24 @@ async fn exchange_frames(
         let outcome = match command {
             Command::Probe if loaded.is_none() => probe(scratch, device),
             Command::Load {
-                backend,
-                model,
+                key,
                 hub_cache,
-                voices,
                 readback,
-            } if loaded.is_none() => {
-                match load(scratch, device, backend, model, hub_cache, voices).await {
-                    Ok((mut engine, registry)) => {
-                        let readback =
-                            readback && render::enable_readback(&mut engine, &registry).await?;
-                        let capabilities = Box::new(engine.capabilities()?);
-                        *loaded = Some(engine);
-                        Outcome::Loaded {
-                            capabilities,
-                            readback,
-                        }
+            } if loaded.is_none() => match load(scratch, device, key, hub_cache).await {
+                Ok((mut engine, registry)) => {
+                    let readback =
+                        readback && render::enable_readback(&mut engine, &registry).await?;
+                    let capabilities = Box::new(engine.capabilities()?);
+                    *loaded = Some(engine);
+                    Outcome::Loaded {
+                        capabilities,
+                        readback,
                     }
-                    Err(_) => Outcome::Failed {
-                        reason: Failure::ModelUnavailable,
-                    },
                 }
-            }
+                Err(_) => Outcome::Failed {
+                    reason: Failure::ModelUnavailable,
+                },
+            },
             Command::Install { id, digest } if let Some(engine) = loaded.as_ref() => {
                 match render::install(engine, scratch, &id, &digest).await {
                     Ok(voice) => Outcome::Installed {
@@ -221,7 +217,7 @@ mod tests {
     #[test]
     fn validates_session_frames() {
         let parse = |mut data: &[u8], previous| next(&mut data, previous);
-        let valid = b"{\"version\":2,\"id\":1,\"command\":{\"action\":\"probe\"}}\n";
+        let valid = b"{\"version\":3,\"id\":1,\"command\":{\"action\":\"probe\"}}\n";
         assert!(parse(valid, 0).is_ok());
         assert!(parse(valid, 1).is_err());
         assert!(parse(&valid[..valid.len() - 1], 0).is_err());
@@ -238,6 +234,27 @@ mod tests {
         assert!(available_models(&registry, Device::Auto)?.is_empty());
         Ok(())
     }
+    #[cfg(feature = "kokoro")]
+    #[tokio::test]
+    async fn mismatched_revisions_fail_before_model_loading() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let hub = dir.path().join("hub");
+        let registry = session_registry(dir.path(), hub.clone())?;
+        let key = ModelKey::resolve(&registry, "kokoro", "1.1-zh-g2pw")?;
+        let mut stale_model = key.clone();
+        stale_model.revision.push('x');
+        let mut stale_text = key;
+        stale_text.text_revision.push('x');
+        for stale in [stale_model, stale_text] {
+            let error = load(dir.path(), Device::Cpu, stale, hub.clone())
+                .await
+                .err()
+                .expect("expected rejection");
+            assert_eq!(error.to_string(), "model revision mismatch");
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn rejects_early_synthesis_and_stops_at_shutdown() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;

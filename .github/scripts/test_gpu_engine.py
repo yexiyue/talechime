@@ -12,6 +12,17 @@ import setup_cuda
 
 
 class GpuBuild(unittest.TestCase):
+    def test_cli_has_no_gpu_executable(self):
+        metadata = json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+            cwd=gpu_engine.ROOT))
+        packages = {p["name"]: p for p in metadata["packages"]}
+        cli = packages["talechime"]["targets"]
+        self.assertEqual([t["name"] for t in cli if "bin" in t["kind"]], ["talechime"])
+        engine = packages["talechime-gpu"]
+        self.assertEqual(engine["publish"], [])
+        self.assertFalse(engine["metadata"]["dist"]["dist"])
+
     def test_cuda_toolchain_selects_matching_cudnn_archive(self):
         target = "windows-x86_64"
         pins = Path(__file__).resolve().parents[1] / "gpu-build.json"

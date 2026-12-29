@@ -28,6 +28,11 @@ pub(super) async fn install(
 }
 
 pub(super) async fn synthesize(engine: &Engine, unit: Synthesis) -> anyhow::Result<Pcm> {
+    // Do not let the engine resolve an unknown voice through library lookup.
+    anyhow::ensure!(
+        engine.capabilities()?.voices.contains(&unit.voice),
+        "unknown session voice"
+    );
     let options = unit.options();
     let stream = if unit.planned {
         engine

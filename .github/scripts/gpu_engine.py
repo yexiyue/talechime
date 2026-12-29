@@ -69,6 +69,8 @@ def build(target, arch, output):
         provided = {path.name.lower() for path in libraries} | {"nvcuda.dll"}
         for library in libraries:
             validate_windows_imports(library, provided)
+    command(sys.executable, ".github/scripts/prepare-notices.py", "--gpu")
+    licenses = ROOT / "target/gpu-licenses.zip"
     version = re.search(r"pub const VERSION: u16 = (\d+);", (ISOLATED / "protocol.rs").read_text())
     metadata = {
         "target": target, "arch": arch, "protocol": int(version[1]),
@@ -80,9 +82,10 @@ def build(target, arch, output):
     output.mkdir(parents=True, exist_ok=True)
     binary = ROOT / "target/release" / ("talechime-gpu" + suffix)
     with zipfile.ZipFile(output / f"talechime-{target}-sm{arch}.zip", "x", zipfile.ZIP_DEFLATED, compresslevel=3) as package:
-        for kind, feature in [("cuda", "cuda-tts"), ("cudnn", "indextts-cuda-cudnn")]:
-            command("cargo", "build", "--locked", "--release", "-p", "talechime",
-                    "--no-default-features", "--bin", "talechime-gpu", "--features", f"gpu-engine,{feature}",
+        package.write(licenses, "licenses.zip", compress_type=zipfile.ZIP_STORED)
+        for kind in ("cuda", "cudnn"):
+            command("cargo", "build", "--locked", "--release", "-p", "talechime-gpu",
+                    "--no-default-features", "--features", kind,
                     env=os.environ | {"CUDA_COMPUTE_CAP": arch})
             check_ptx(binary, arch)
             if windows:

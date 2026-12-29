@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 pub(super) const MAX_REPLY: usize = 2 * 1024 * 1024;
 pub const MAX_FRAME: usize = 64 * 1024;
 pub const MAX_PCM_BYTES: usize = 64 * 1024 * 1024;
@@ -20,10 +20,8 @@ pub struct Request {
 pub enum Command {
     Probe,
     Load {
-        backend: String,
-        model: String,
+        key: ModelKey,
         hub_cache: PathBuf,
-        voices: PathBuf,
         readback: bool,
     },
     Install {
@@ -82,6 +80,21 @@ pub enum Failure {
 pub struct ModelKey {
     pub backend: String,
     pub model: String,
+    pub revision: String,
+    pub text_revision: String,
+}
+
+impl ModelKey {
+    /// Compare both the model files and the text processing used for saved audio.
+    pub fn resolve(registry: &crate::Registry, backend: &str, model: &str) -> anyhow::Result<Self> {
+        let resolved = registry.resolve(backend, Some(model))?;
+        Ok(Self {
+            backend: backend.into(),
+            model: model.into(),
+            revision: resolved.revision().into(),
+            text_revision: resolved.text_semantics_revision().into(),
+        })
+    }
 }
 
 /// Model-independent, already planned input. Never include paths to reference recordings.

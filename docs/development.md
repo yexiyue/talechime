@@ -229,6 +229,6 @@ Xet 的文件进度为零不代表网络没收到数据；真实对照、小批�
 
 ## GPU 引擎交付
 
-[GPU engine](../.github/workflows/gpu-engine.yml) 在手动运行或向 `gpu-build/**` 分支推送时独立构建。默认只产生 Actions 归档。仅在获准交付组件时，从 main 手动选择 publish，生成 `gpu-<完整提交>` 预发布和 GitHub 构建证明，不改变 CLI 的 Latest。每个平台和目标架构各一份 ZIP，包含普通 CUDA 程序、可选 cuDNN 程序和 component.json。主机使用系统动态库。任何产物缺失都不能声称支持对应设备。
+独立的 [talechime-gpu](../crates/talechime-gpu/Cargo.toml) 不发布到 crates.io，也不进入 CLI 的 cargo-dist 安装包。分别只启用它的 `cuda` 或 `cudnn` feature。[GPU engine](../.github/workflows/gpu-engine.yml) 在手动运行或向 `gpu-build/**` 分支推送时独立构建。默认只产生 Actions 归档。仅在获准交付组件时，从 main 手动选择 publish，生成 `gpu-<完整提交>` 预发布和 GitHub 构建证明，不改变 CLI 的 Latest。每个平台和目标架构各一份 ZIP，包含普通 CUDA 程序、可选 cuDNN 程序、licenses.zip 和 component.json。主机使用系统动态库。任何产物缺失都不能声称支持对应设备。
 
-运行 `cargo test --locked -p talechime --no-default-features --features gpu-engine,kokoro --lib` 验证本地协议。运行 `python3 -B -m unittest discover -s .github/scripts -p test_gpu_engine.py` 验证工具链和动态依赖检查。协议变化同步更新 SDK 和消费端锁定版本。真实显卡上需分别验证普通 CUDA、缺 cuDNN 和可用 cuDNN 的模型探测与合成。
+运行 `cargo test --locked -p talechime --no-default-features --features isolated,asr,kokoro --lib` 验证本地协议。运行 `python3 -B -m unittest discover -s .github/scripts -p test_gpu_engine.py` 验证工具链和动态依赖检查。协议变化同步更新 SDK 和消费端锁定版本。真实显卡上需分别验证普通 CUDA、缺 cuDNN 和可用 cuDNN 的模型探测与合成。

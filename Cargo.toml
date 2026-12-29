@@ -11,6 +11,7 @@ members = [
     "crates/talechime-backends",
     "crates/talechime-cloud-tts",
     "crates/talechime-core",
+    "crates/talechime-gpu",
     "crates/talechime-ort",
     "crates/talechime-protocol",
     "crates/talechime-text",
@@ -24,6 +25,7 @@ resolver = "3"
 rust-version = "1.99"
 
 [workspace.dependencies]
+talechime = { path = "crates/talechime", default-features = false }
 talechime-ort = { path = "crates/talechime-ort", version = "0.1.0" }
 talechime-text = { path = "crates/talechime-text", version = "0.2.0" }
 talechime-kokoro = { path = "crates/kokoro", version = "0.3.0", default-features = false }

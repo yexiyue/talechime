@@ -5137,6 +5137,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "talechime-gpu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "talechime",
+ "tokio",
+]
+
+[[package]]
 name = "talechime-hf-hub"
 version = "1.0.1"
 source = "git+https://github.com/yexiyue/hf-hub?rev=91915bf8fc5b394352411ef6d839759d369e3f41#91915bf8fc5b394352411ef6d839759d369e3f41"

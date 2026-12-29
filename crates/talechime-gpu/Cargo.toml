@@ -1,0 +1,19 @@
+[package]
+name = "talechime-gpu"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[package.metadata.dist]
+dist = false
+
+[features]
+cuda = ["talechime/cuda-tts"]
+cudnn = ["talechime/indextts-cuda-cudnn"]
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+talechime = { workspace = true, features = ["isolated", "asr"] }

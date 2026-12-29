@@ -20,4 +20,6 @@ macOS ARM 使用无权重测试、隔离特性编译和桌面宿主编译验证�
 
 2026-12-29，IndexTTS 2.5 在 CUDA 设备可打开时仍可能因延迟加载的 cuDNN 组件失败。沿用 Candle 02188fc 与 cudarc 0.19.10 的 indextts-cuda-cudnn 组合，在[适配器](../../../crates/talechime-backends/src/indextts/runtime.rs)执行小型 F32 卷积并核对同步回读。普通 cuda-tts 不增加依赖。macOS 下后端 CPU 测试 67 项通过、1 项忽略，卷积基准值通过。Windows 和 Linux 上的 cuDNN 加载、真实克隆及吞吐未验。
 
-2026-12-29，独立推理协议 v2 取代宿主自定义回调。引擎提供预编译程序，加载模型后返回能力和回读状态。候选音色在私有目录按资产摘要核对，合成使用已规划文本、风格、种子与验证选项。引擎不解析宿主业务标识。系统动态库不包含 Candle 专用内核，编译留在引擎仓库。[交付流程](../../development.md#gpu-引擎交付)区分构建、发布与真机验收。
+2026-12-29，试构建 v2 移除了宿主自定义回调。首发组件使用协议 v3，增加资源与文本修订检查并移除外部音色库路径。引擎提供预编译程序，加载模型后返回能力和回读状态。候选音色在私有目录按资产摘要核对，合成使用已规划文本、风格、种子与验证选项。引擎不解析宿主业务标识。系统动态库不包含 Candle 专用内核，编译留在引擎仓库。[交付流程](../../development.md#gpu-引擎交付)区分构建、发布与真机验收。
+
+2026-12-29，cargo-dist 0.32.0 在同一 crate 内即使有 required-features 也把两个程序列入 CLI 安装计划。将 [talechime-gpu](../../../crates/talechime-gpu/Cargo.toml) 拆成非发布 crate 后，重新执行 `dist plan --tag talechime-v0.8.1 --output-format=json`，三个平台均只列出 CLI。GPU 归档另外携带该平台 CUDA、cuDNN 组合的许可证。
