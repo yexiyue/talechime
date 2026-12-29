@@ -14,7 +14,13 @@ name = "talechime"
 path = "src/main.rs"
 required-features = ["cli"]
 
+[[bin]]
+name = "talechime-gpu"
+path = "src/bin/talechime-gpu.rs"
+required-features = ["gpu-engine"]
+
 [features]
+gpu-engine = ["isolated", "asr"]
 isolated = ["dep:serde_json", "dep:tempfile", "dep:hound"]
 # cuDNN stays opt-in so missing cuDNN cannot prevent the other backends starting.
 cuda-tts = [

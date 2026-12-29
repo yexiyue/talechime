@@ -1,16 +1,16 @@
 //! A single-model inference process for hosts that need PCM rather than playback.
-//! Run on a dedicated LocalSet. The caller owns process isolation and the unit payload.
+//! Run on a dedicated LocalSet. The caller owns device selection and generation policy.
 mod channel;
 mod protocol;
+mod render;
 mod staging;
 pub use channel::{Channel, ChannelError};
-pub use protocol::{Command, Failure, MAX_PCM_BYTES, ModelKey, Outcome, VERSION};
+pub use protocol::{Command, Failure, MAX_PCM_BYTES, ModelKey, Outcome, Synthesis, VERSION};
 use protocol::{MAX_FRAME, Reply, Request};
-pub use staging::{create as create_scratch, take_pcm};
+pub use staging::{create as create_scratch, stage_candidate, take_pcm};
 
-use crate::{Device, DownloadConfig, Engine, ModelOptions, Pcm, Registry};
+use crate::{Device, DownloadConfig, Engine, ModelOptions, Registry};
 use anyhow::ensure;
-use serde::de::DeserializeOwned;
 use std::{
     io::{self, BufRead, Read, Write},
     path::{Path, PathBuf},
@@ -84,10 +84,7 @@ async fn load(
     Ok((Engine::load(&registry, options, |_| {}).await?, registry))
 }
 
-fn next<T: DeserializeOwned>(
-    input: &mut impl BufRead,
-    previous: u32,
-) -> anyhow::Result<Option<Request<T>>> {
+fn next(input: &mut impl BufRead, previous: u32) -> anyhow::Result<Option<Request>> {
     let mut frame = Vec::new();
     if input
         .take((MAX_FRAME + 1) as u64)
@@ -100,7 +97,7 @@ fn next<T: DeserializeOwned>(
         frame.len() <= MAX_FRAME && frame.ends_with(b"\n"),
         "invalid frame"
     );
-    let request: Request<T> = serde_json::from_slice(&frame)?;
+    let request: Request = serde_json::from_slice(&frame)?;
     ensure!(
         request.version == VERSION && request.id > previous,
         "invalid identity"
@@ -109,49 +106,35 @@ fn next<T: DeserializeOwned>(
 }
 
 /// Serve one private stdin/stdout session. No credentials or downloads are needed.
-/// The renderer runs against the loaded engine, retaining host-specific voice policy.
-pub async fn serve<T: DeserializeOwned>(
-    scratch: &Path,
-    device: Device,
-    render: impl AsyncFnMut(&mut Engine, &Registry, T) -> anyhow::Result<Pcm>,
-) -> anyhow::Result<()> {
+pub async fn serve(scratch: &Path, device: Device) -> anyhow::Result<()> {
     ensure!(scratch.is_absolute() && scratch.is_dir() && device != Device::Auto);
-    serve_io(
-        scratch,
-        device,
-        render,
-        io::stdin().lock(),
-        io::stdout().lock(),
-    )
-    .await
+    serve_io(scratch, device, io::stdin().lock(), io::stdout().lock()).await
 }
 
-async fn serve_io<T: DeserializeOwned>(
+async fn serve_io(
     scratch: &Path,
     device: Device,
-    render: impl AsyncFnMut(&mut Engine, &Registry, T) -> anyhow::Result<Pcm>,
     input: impl BufRead,
     output: impl Write,
 ) -> anyhow::Result<()> {
     let mut loaded = None;
-    let result = exchange_frames(scratch, device, render, input, output, &mut loaded).await;
+    let result = exchange_frames(scratch, device, input, output, &mut loaded).await;
     // EOF, invalid frames and broken pipes must also drain the engine.
-    if let Some((mut engine, _)) = loaded {
+    if let Some(mut engine) = loaded {
         return result.and(engine.close().await.map_err(Into::into));
     }
     result
 }
 
-async fn exchange_frames<T: DeserializeOwned>(
+async fn exchange_frames(
     scratch: &Path,
     device: Device,
-    mut render: impl AsyncFnMut(&mut Engine, &Registry, T) -> anyhow::Result<Pcm>,
     mut input: impl BufRead,
     mut output: impl Write,
-    loaded: &mut Option<(Engine, Registry)>,
+    loaded: &mut Option<Engine>,
 ) -> anyhow::Result<()> {
     let mut previous = 0;
-    while let Some(Request { id, command, .. }) = next::<T>(&mut input, previous)? {
+    while let Some(Request { id, command, .. }) = next(&mut input, previous)? {
         previous = id;
         let outcome = match command {
             Command::Probe if loaded.is_none() => probe(scratch, device),
@@ -160,19 +143,37 @@ async fn exchange_frames<T: DeserializeOwned>(
                 model,
                 hub_cache,
                 voices,
+                readback,
             } if loaded.is_none() => {
                 match load(scratch, device, backend, model, hub_cache, voices).await {
-                    Ok(session) => {
-                        *loaded = Some(session);
-                        Outcome::Loaded
+                    Ok((mut engine, registry)) => {
+                        let readback =
+                            readback && render::enable_readback(&mut engine, &registry).await?;
+                        let capabilities = Box::new(engine.capabilities()?);
+                        *loaded = Some(engine);
+                        Outcome::Loaded {
+                            capabilities,
+                            readback,
+                        }
                     }
                     Err(_) => Outcome::Failed {
                         reason: Failure::ModelUnavailable,
                     },
                 }
             }
-            Command::Synthesize { unit } if let Some((engine, registry)) = loaded.as_mut() => {
-                match render(engine, registry, unit).await {
+            Command::Install { id, digest } if let Some(engine) = loaded.as_ref() => {
+                match render::install(engine, scratch, &id, &digest).await {
+                    Ok(voice) => Outcome::Installed {
+                        voice,
+                        capabilities: Box::new(engine.capabilities()?),
+                    },
+                    Err(_) => Outcome::Failed {
+                        reason: Failure::InstallationFailed,
+                    },
+                }
+            }
+            Command::Synthesize { unit } if let Some(engine) = loaded.as_ref() => {
+                match render::synthesize(engine, unit).await {
                     Ok(pcm) => match staging::write_audio(scratch, id, pcm) {
                         Ok(()) => Outcome::Audio,
                         Err(_) => Outcome::Failed {
@@ -185,7 +186,7 @@ async fn exchange_frames<T: DeserializeOwned>(
                 }
             }
             Command::Shutdown => {
-                if let Some((mut engine, _)) = loaded.take() {
+                if let Some(mut engine) = loaded.take() {
                     engine.close().await?;
                 }
                 Outcome::Closed
@@ -200,7 +201,7 @@ async fn exchange_frames<T: DeserializeOwned>(
             id,
             outcome,
         })?;
-        ensure!(frame.len() < MAX_FRAME);
+        ensure!(frame.len() < protocol::MAX_REPLY);
         output.write_all(&frame)?;
         output.write_all(b"\n")?;
         output.flush()?;
@@ -211,19 +212,22 @@ async fn exchange_frames<T: DeserializeOwned>(
     Ok(())
 }
 
+/// Compute capability to distributed GPU binary target. The builder reads the same file.
+pub const CUDA_TARGETS: &str = include_str!("isolated/targets.json");
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn validates_session_frames() {
-        let parse = |mut data: &[u8], previous| next::<()>(&mut data, previous);
-        let valid = b"{\"version\":1,\"id\":1,\"command\":{\"action\":\"probe\"}}\n";
+        let parse = |mut data: &[u8], previous| next(&mut data, previous);
+        let valid = b"{\"version\":2,\"id\":1,\"command\":{\"action\":\"probe\"}}\n";
         assert!(parse(valid, 0).is_ok());
         assert!(parse(valid, 1).is_err());
         assert!(parse(&valid[..valid.len() - 1], 0).is_err());
         assert!(parse(&vec![b' '; MAX_FRAME + 1], 0).is_err());
         let mut wrong = *valid;
-        wrong[11] = b'2';
+        wrong[11] = b'1';
         assert!(parse(&wrong, 0).is_err());
     }
 
@@ -239,7 +243,9 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut frames = Vec::new();
         let commands = [
-            Command::Synthesize { unit: "test" },
+            Command::Synthesize {
+                unit: Synthesis::new("test", "voice", None, false, Default::default()),
+            },
             Command::Shutdown,
             Command::Probe,
         ];
@@ -255,19 +261,14 @@ mod tests {
             frames.push(b'\n');
         }
         let mut replies = Vec::new();
-        serve_io(
-            dir.path(),
-            Device::Cpu,
-            async |_, _, _: String| anyhow::bail!("unexpected render"),
-            &frames[..],
-            &mut replies,
-        )
-        .await?;
+        serve_io(dir.path(), Device::Cpu, &frames[..], &mut replies).await?;
         let mut sent = Vec::new();
         let mut client = Channel::new(&mut sent, &replies[..]);
         assert!(matches!(
             client
-                .exchange(Command::Synthesize { unit: "test" })
+                .exchange(Command::Synthesize {
+                    unit: Synthesis::new("test", "voice", None, false, Default::default())
+                })
                 .await?,
             (
                 1,
@@ -277,11 +278,11 @@ mod tests {
             )
         ));
         assert!(matches!(
-            client.exchange(Command::<()>::Shutdown).await?,
+            client.exchange(Command::Shutdown).await?,
             (2, Outcome::Closed)
         ));
         assert!(matches!(
-            client.exchange(Command::<()>::Probe).await,
+            client.exchange(Command::Probe).await,
             Err(ChannelError::Pipe(_))
         ));
         assert_eq!(sent, frames);
@@ -290,7 +291,7 @@ mod tests {
             &replies[replies.iter().position(|b| *b == b'\n').unwrap() + 1..],
         );
         assert!(matches!(
-            stale.exchange(Command::<()>::Probe).await,
+            stale.exchange(Command::Probe).await,
             Err(ChannelError::Identity)
         ));
         Ok(())

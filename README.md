@@ -16,6 +16,8 @@ Talechime 是用 Rust 编写的本地语音合成与长文播放引擎。它提�
 
 [快速开始](#快速开始) · [TTS 后端](#tts-后端) · [与官方实现的性能对比](#与官方实现的性能对比) · [文档索引](docs/README.md) · [知识库](docs/knowledge/README.md) · [架构](docs/architecture.md) · [Rust 库](docs/library.md)
 
+开发分支提供 [独立 GPU 推理程序](docs/architecture.md#独立推理) 和 Rust 客户端。Windows 与 Linux 引擎组件[单独构建](docs/development.md#gpu-引擎交付)，常规 CLI 安装包不启用这些特性。
+
 ## 能做什么
 
 - 朗读本地 UTF-8 文件，暂停、继续、停止、调节音量和速度，并从实际播放位置恢复。

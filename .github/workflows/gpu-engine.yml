@@ -1,0 +1,91 @@
+name: GPU engine
+on:
+  push:
+    branches: ['gpu-build/**']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GPU component release for this main commit
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      arches: ${{ steps.pins.outputs.arches }}
+      rust: ${{ steps.pins.outputs.rust }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - id: pins
+        run: |
+          python3 -B -m unittest discover -s .github/scripts -p 'test_gpu_engine.py'
+          jq -r '"rust=\(.rust)"' .github/gpu-build.json >> "$GITHUB_OUTPUT"
+          jq -c '[.[]] | unique' crates/talechime/src/isolated/targets.json | sed 's/^/arches=/' >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.plan.outputs.arches) }}
+        target: [linux-x86_64, windows-x86_64]
+    runs-on: ${{ matrix.target == 'windows-x86_64' && 'windows-2022' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    env:
+      RUSTUP_TOOLCHAIN: ${{ needs.plan.outputs.rust }}
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev libasound2-dev pkg-config cmake ninja-build
+      - run: rustup toolchain install "${{ needs.plan.outputs.rust }}" --profile minimal
+      - run: python -B .github/scripts/setup_cuda.py .github/gpu-build.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: gpu-${{ matrix.target }}-sm${{ matrix.arch }}-${{ hashFiles('.github/gpu-build.json') }}
+      - run: python -B .github/scripts/gpu_engine.py "${{ matrix.target }}" "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: engine-${{ matrix.target }}-${{ matrix.arch }}
+          path: gpu/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: engine-*
+          merge-multiple: true
+          path: packages
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: 'packages/*.zip'
+      - name: Publish immutable engine version without changing the CLI latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "gpu-$GITHUB_SHA" packages/*.zip --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "TaleChime GPU $GITHUB_SHA" \
+            --notes "Standalone CUDA and cuDNN inference components for Windows and Linux x64. Requires system NVIDIA libraries."

@@ -1,0 +1,7 @@
+{
+  "rust": "1.99.0",
+  "cuda": "13.0.2",
+  "cuda_manifest_sha256": "fce66717a81c510ffeb89ecc3e79849ab34af3b80139f750876d9033e31d71c2",
+  "cudnn": "9.21.0",
+  "cudnn_manifest_sha256": "946dfcb95f1d5552546190eb68e72c2090a9a3849a46378c202b3a74c55da505"
+}

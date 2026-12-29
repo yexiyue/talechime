@@ -19,3 +19,5 @@ macOS ARM 使用无权重测试、隔离特性编译和桌面宿主编译验证�
 2026-12-29，Windows 和 Linux 桌面宿主需要生成可编辑音频。播放协议没有音频输出，复用其会话会把播放完成与生成完成混在一起。采用[独立推理接口](../../architecture.md#独立推理)，共用模型注册与加载。Candle 0.11.1 通过 cudarc 动态链接，启用 IndexTTS 的 cuDNN 会将额外依赖并入整个进程，因此从普通 GPU 组合排除。已在 macOS 用 CPU 构建验证帧、设备过滤与音频文件往返。未验证 Windows/Linux 多模型 GPU 推理。
 
 2026-12-29，IndexTTS 2.5 在 CUDA 设备可打开时仍可能因延迟加载的 cuDNN 组件失败。沿用 Candle 02188fc 与 cudarc 0.19.10 的 indextts-cuda-cudnn 组合，在[适配器](../../../crates/talechime-backends/src/indextts/runtime.rs)执行小型 F32 卷积并核对同步回读。普通 cuda-tts 不增加依赖。macOS 下后端 CPU 测试 67 项通过、1 项忽略，卷积基准值通过。Windows 和 Linux 上的 cuDNN 加载、真实克隆及吞吐未验。
+
+2026-12-29，独立推理协议 v2 取代宿主自定义回调。引擎提供预编译程序，加载模型后返回能力和回读状态。候选音色在私有目录按资产摘要核对，合成使用已规划文本、风格、种子与验证选项。引擎不解析宿主业务标识。系统动态库不包含 Candle 专用内核，编译留在引擎仓库。[交付流程](../../development.md#gpu-引擎交付)区分构建、发布与真机验收。

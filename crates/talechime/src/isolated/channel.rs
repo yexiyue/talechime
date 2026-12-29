@@ -1,6 +1,5 @@
 //! One request in flight. Drop the channel after cancellation or a framing error.
 use super::protocol::*;
-use serde::Serialize;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 #[derive(thiserror::Error, Debug)]
@@ -31,10 +30,7 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Channel<W, R> {
         }
     }
 
-    pub async fn exchange<T: Serialize>(
-        &mut self,
-        command: Command<T>,
-    ) -> Result<(u32, Outcome), ChannelError> {
+    pub async fn exchange(&mut self, command: Command) -> Result<(u32, Outcome), ChannelError> {
         let id = self.sequence.checked_add(1).ok_or(ChannelError::Request)?;
         let mut request = serde_json::to_vec(&Request {
             version: VERSION,
@@ -51,13 +47,13 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Channel<W, R> {
         self.input.flush().await?;
         let mut bytes = Vec::new();
         (&mut self.output)
-            .take((MAX_FRAME + 1) as u64)
+            .take((MAX_REPLY + 1) as u64)
             .read_until(b'\n', &mut bytes)
             .await?;
         if bytes.is_empty() {
             return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
         }
-        if bytes.len() > MAX_FRAME || !bytes.ends_with(b"\n") {
+        if bytes.len() > MAX_REPLY || !bytes.ends_with(b"\n") {
             return Err(ChannelError::Response);
         }
         let reply: Reply = serde_json::from_slice(&bytes).map_err(|_| ChannelError::Response)?;
