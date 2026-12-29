@@ -1,7 +1,7 @@
 //! Synchronous scratch directory and PCM handoff for the isolated engine.
 use crate::Pcm;
 use anyhow::ensure;
-use std::path::Path;
+use std::{io::BufWriter, path::Path};
 
 pub fn create(root: &Path) -> anyhow::Result<tempfile::TempDir> {
     std::fs::create_dir_all(root)?;
@@ -64,7 +64,7 @@ pub(super) fn write_audio(scratch: &Path, id: u32, pcm: Pcm) -> anyhow::Result<(
     };
     let mut staged = tempfile::NamedTempFile::new_in(scratch)?;
     {
-        let mut writer = hound::WavWriter::new(staged.as_file_mut(), spec)?;
+        let mut writer = hound::WavWriter::new(BufWriter::new(staged.as_file_mut()), spec)?;
         for sample in pcm.samples {
             writer.write_sample(sample)?;
         }

@@ -77,7 +77,7 @@ async fn load(
             .available_devices_for(&backend, Some(&model))
             .contains(&device)
     );
-    let mut options = ModelOptions::new(backend, scratch.join("data"));
+    let mut options = ModelOptions::new(backend, registry.root());
     options.model = Some(model);
     options.voices = Some(voices);
     options.device = device;
@@ -129,11 +129,27 @@ pub async fn serve<T: DeserializeOwned>(
 async fn serve_io<T: DeserializeOwned>(
     scratch: &Path,
     device: Device,
+    render: impl AsyncFnMut(&mut Engine, &Registry, T) -> anyhow::Result<Pcm>,
+    input: impl BufRead,
+    output: impl Write,
+) -> anyhow::Result<()> {
+    let mut loaded = None;
+    let result = exchange_frames(scratch, device, render, input, output, &mut loaded).await;
+    // EOF, invalid frames and broken pipes must also drain the engine.
+    if let Some((mut engine, _)) = loaded {
+        return result.and(engine.close().await.map_err(Into::into));
+    }
+    result
+}
+
+async fn exchange_frames<T: DeserializeOwned>(
+    scratch: &Path,
+    device: Device,
     mut render: impl AsyncFnMut(&mut Engine, &Registry, T) -> anyhow::Result<Pcm>,
     mut input: impl BufRead,
     mut output: impl Write,
+    loaded: &mut Option<(Engine, Registry)>,
 ) -> anyhow::Result<()> {
-    let mut loaded = None;
     let mut previous = 0;
     while let Some(Request { id, command, .. }) = next::<T>(&mut input, previous)? {
         previous = id;
@@ -147,7 +163,7 @@ async fn serve_io<T: DeserializeOwned>(
             } if loaded.is_none() => {
                 match load(scratch, device, backend, model, hub_cache, voices).await {
                     Ok(session) => {
-                        loaded = Some(session);
+                        *loaded = Some(session);
                         Outcome::Loaded
                     }
                     Err(_) => Outcome::Failed {
@@ -191,9 +207,6 @@ async fn serve_io<T: DeserializeOwned>(
         if closing {
             break;
         }
-    }
-    if let Some((mut engine, _)) = loaded {
-        engine.close().await?;
     }
     Ok(())
 }
