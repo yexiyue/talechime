@@ -28,3 +28,12 @@
 
 - **WHEN** 调用方关闭会话
 - **THEN** 释放引擎，后续请求不再使用同一会话
+
+### Requirement: IndexTTS CUDA 卷积自检
+
+编入 indextts-cuda-cudnn 时，IndexTTS MUST 在声明 CUDA 可用前验证真实卷积可执行，不依赖模型权重。
+
+#### Scenario: cuDNN 组件不可用
+
+- **WHEN** CUDA 设备可打开但 cuDNN 卷积报错或返回错误结果
+- **THEN** IndexTTS 不声明 CUDA 就绪，CPU 仍可用

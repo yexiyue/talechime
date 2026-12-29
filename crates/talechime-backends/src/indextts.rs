@@ -62,7 +62,7 @@ pub fn available_devices() -> Vec<Device> {
         .into_iter()
         .filter(|device| {
             (*device != Device::Metal || crate::devices::metal::metal_is_available())
-                && runtime::candle_device(*device).is_ok()
+                && runtime::device_ready(*device)
         })
         .collect()
 }

@@ -147,6 +147,41 @@ pub(super) fn candle_device(device: Device) -> candle_core::Result<candle_core::
     }
 }
 
+pub(super) fn device_ready(device: Device) -> bool {
+    let Ok(device) = candle_device(device) else {
+        return false;
+    };
+    !device.is_cuda() || probe_convolution(&device).is_ok()
+}
+
+// Opening the driver alone does not exercise the lazily loaded cuDNN libraries.
+fn probe_convolution(device: &candle_core::Device) -> candle_core::Result<()> {
+    use candle_core::{DType, Tensor};
+    let input = Tensor::ones((1, 2, 8), DType::F32, device)?;
+    let kernel = Tensor::ones((2, 2, 3), DType::F32, device)?;
+    let output = input.conv1d(&kernel, 0, 1, 1, 1)?;
+    if output.flatten_all()?.to_vec1::<f32>()? != [6.0; 12] {
+        candle_core::bail!("IndexTTS convolution self-test failed")
+    }
+    Ok(())
+}
+
+#[test]
+fn convolution_probe_checks_the_expected_samples() -> candle_core::Result<()> {
+    probe_convolution(&candle_core::Device::Cpu)
+}
+
+#[cfg(all(
+    test,
+    feature = "indextts-cuda-cudnn",
+    any(windows, target_os = "linux")
+))]
+#[test]
+#[ignore = "requires a CUDA device and system cuDNN"]
+fn convolution_probe_on_cuda() -> candle_core::Result<()> {
+    probe_convolution(&candle_device(Device::Cuda)?)
+}
+
 pub(super) fn run(
     root: PathBuf,
     files: Files,

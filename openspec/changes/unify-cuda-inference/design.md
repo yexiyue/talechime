@@ -18,3 +18,7 @@ Registry 能列出各模型的编译与实际设备，Engine 能加载缓存、�
 ## Risks / Trade-offs
 
 编译成功不能证明全部 GPU 算子可用。必须分别验证目录、权重加载、真实 PCM、取消重开和音频质量。协议两端随调用方同时发布。
+
+## IndexTTS 扩展
+
+在 indextts-cuda-cudnn 构建中用小型 F32 卷积和同步回读验证设备，捕获可延迟加载的 cuDNN 组件缺失。宿主分进程构建该组合，与普通 cuda-tts 使用同一独立推理接口。

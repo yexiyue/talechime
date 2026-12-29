@@ -56,7 +56,7 @@ done
 
 ## 编译 feature 分层
 
-独立进程两端启用 `isolated`。只在 Windows 或 Linux 辅助进程构建启用 `cuda-tts`，组合 Kokoro、Qwen、VoxCPM、两种 MOSS、OmniVoice 和 CosyVoice3。IndexTTS 仍需独立选择 `indextts-cuda-cudnn`，启用会影响整个二进制的动态依赖。普通 CPU 宿主不要与加速进程统一编译 feature。
+独立进程两端启用 `isolated`。只在 Windows 或 Linux 辅助进程构建启用 `cuda-tts`，组合 Kokoro、Qwen、VoxCPM、两种 MOSS、OmniVoice 和 CosyVoice3。要让 cuDNN 可选，另行构建 `isolated,indextts-cuda-cudnn`，在对应进程探测 IndexTTS。cuDNN 会影响整个二进制的动态依赖。普通 CPU 宿主不要与加速进程统一编译 feature。
 
 CLI 与 backends 使用同名开关，计算库只提供 `cuda` / `metal` 平台开关：
 

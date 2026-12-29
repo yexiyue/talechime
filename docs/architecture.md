@@ -2,6 +2,8 @@
 
 ## 独立推理
 
+需要可选依赖时，各进程独立构建，分别探测并保留各自的模型目录。IndexTTS 2.5 使用 cuDNN 卷积自检。能力探测不加载权重，不能替代模型验收。
+
 启用 `isolated` 后，调用方可将本地模型放入自己打包的独立进程。进程入口在专有 LocalSet 内调用 [serve](../crates/talechime/src/isolated.rs)，宿主通过 [Channel](../crates/talechime/src/isolated/channel.rs) 进行单请求往返。调用方负责选择可信可执行文件、系统动态库路径和显卡，创建私有临时目录，设置超时，取消时终止并等待进程后回收目录。
 
 1. 按显式设备查询 Catalog 中逐模型的编译与设备可用性。探测成功不代表权重就绪或实际推理通过。

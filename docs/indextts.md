@@ -12,7 +12,7 @@
 
 ## 构建与资源
 
-CPU 使用 `indextts` feature；macOS Metal 使用 `indextts-metal`；Linux / Windows CUDA 使用 `indextts-cuda-cudnn`，需要匹配的 CUDA 和 cuDNN。CUDA 采用 cuDNN 卷积路径，避免纯 Candle CUDA 分组卷积的已知布局限制。标准安装包目前不包含此实验后端，须从源码编译。
+CPU 使用 `indextts` feature；macOS Metal 使用 `indextts-metal`；Linux / Windows CUDA 使用 `indextts-cuda-cudnn`，需要匹配的 CUDA 和 cuDNN。CUDA 采用 cuDNN 卷积路径，避免纯 Candle CUDA 分组卷积的已知布局限制。设备检测会先在 GPU 上运行一层 F32 卷积并回读校验。可在原生环境执行 `cargo test --locked -p talechime-backends --lib --no-default-features --features indextts-cuda-cudnn convolution_probe_on_cuda -- --ignored`，此检查无需权重。标准安装包目前不包含此实验后端，须从源码编译。
 
 ```sh
 cargo build --release --locked -p talechime --features indextts
