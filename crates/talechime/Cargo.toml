@@ -15,6 +15,12 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [features]
+isolated = ["dep:serde_json", "dep:tempfile", "dep:hound"]
+# cuDNN stays opt-in so missing cuDNN cannot prevent the other backends starting.
+cuda-tts = [
+    "kokoro-cuda", "moss-nano-candle-cuda", "moss-candle-cuda",
+    "qwen-cuda", "voxcpm-cuda", "omnivoice-cuda", "cosyvoice3-cuda",
+]
 kokoro = ["talechime-backends/kokoro"]
 kokoro-metal = ["kokoro", "talechime-backends/kokoro-metal"]
 kokoro-cuda = ["kokoro", "talechime-backends/kokoro-cuda"]

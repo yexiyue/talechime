@@ -166,6 +166,8 @@ Windows CUDA 的新声码器图已通过 Base 0.6B codes/PCM 逐位对照及取�
 
 ## 接入应用
 
+开发分支新增 [独立推理](docs/architecture.md#独立推理)：Rust 宿主需要接收音频时可选用 `isolated`。设备和模型仍由本次构建的 Registry 决定。GPU 实机覆盖另行验证。
+
 对外 Rust 包统一使用 `talechime` 品牌：模型库包括 `talechime-moss-tts`、
 `talechime-qwen3-tts`、`talechime-qwen3-asr`、`talechime-voxcpm`、
 `talechime-omnivoice`、`talechime-cosyvoice3` 和 `talechime-indextts`。

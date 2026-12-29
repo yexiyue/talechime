@@ -13,3 +13,7 @@ macOS ARM 使用无权重测试、隔离特性编译和桌面宿主编译验证�
 ## 2026-12-26 · Apple Silicon 发布链接
 
 0.8.0 的 macOS 15 dist 构建在最终链接时找不到 `___isPlatformVersionAtLeast`。ORT 1.31 的 CoreML 静态对象调用此函数，Rust 的 `-nodefaultlibs` 省略了 Clang 默认运行库。由 [共享运行时](../../../crates/talechime-ort/build.rs) 从当前 Xcode 获取资源路径并链接 clang_rt.osx，避免各个宿主分别补参数。最小 C 程序在相同链接参数下复现，补库后运行成功；本机普通 Rust 测试原先也能通过，不能替代发布包链接。修复后共享环境测试已在 Apple Silicon 的 dist 配置通过。
+
+## 独立推理与可选依赖
+
+2026-12-29，Windows 和 Linux 桌面宿主需要生成可编辑音频。播放协议没有音频输出，复用其会话会把播放完成与生成完成混在一起。采用[独立推理接口](../../architecture.md#独立推理)，共用模型注册与加载。Candle 0.11.1 通过 cudarc 动态链接，启用 IndexTTS 的 cuDNN 会将额外依赖并入整个进程，因此从普通 GPU 组合排除。已在 macOS 用 CPU 构建验证帧、设备过滤与音频文件往返。未验证 Windows/Linux 多模型 GPU 推理。

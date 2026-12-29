@@ -27,6 +27,8 @@
 //! ```
 mod catalog;
 mod engine;
+#[cfg(feature = "isolated")]
+pub mod isolated;
 mod listening;
 mod model_preparation;
 #[cfg(feature = "playback")]

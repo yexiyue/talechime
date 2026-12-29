@@ -1,5 +1,16 @@
 # 架构与集成
 
+## 独立推理
+
+启用 `isolated` 后，调用方可将本地模型放入自己打包的独立进程。进程入口在专有 LocalSet 内调用 [serve](../crates/talechime/src/isolated.rs)，宿主通过 [Channel](../crates/talechime/src/isolated/channel.rs) 进行单请求往返。调用方负责选择可信可执行文件、系统动态库路径和显卡，创建私有临时目录，设置超时，取消时终止并等待进程后回收目录。
+
+1. 按显式设备查询 Catalog 中逐模型的编译与设备可用性。探测成功不代表权重就绪或实际推理通过。
+2. 使用 backend、model、已准备的 Hub 缓存及音色库路径加载单个 Engine。进程不读播放配置，不持有下载凭据。
+3. 调用方定义有界单元内容和渲染策略，在已加载的引擎上执行。音频通过同序号的浮点 WAV 一次性交接，保留原采样率。只接受 8 至 96 kHz、单声道、有限采样、最多 180 秒及 64 MiB 的 PCM。
+4. 正常关闭发送 Shutdown，协议错误和超时丢弃通道。两端同时交付，无版本协商。阅读器 JSON Lines v7 仅负责播放会话。
+
+该接口不识别书籍、角色和任务。参考音色选择、回读及风格策略由宿主传入的渲染函数决定。
+
 ## 嵌入式资源接口
 
 合成、设计和宿主自定义清单分别通过 `ResolvedModel::resource_plan`、`Registry::design_plan` 和 `PinnedManifest::plan` 返回同一类型的 `ResourcePlan`。计划冻结下载配置和缺失集。自定义清单可用 `inspect` 离线盘点，加载时使用 `verified_path` 或 `read_verified`。`Registry::shared_design_models` 声明可合并的任务。具体取舍见[职责决策](knowledge/decisions/model-resource-ownership.md)。
