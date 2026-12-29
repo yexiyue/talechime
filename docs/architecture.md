@@ -4,11 +4,11 @@
 
 需要可选依赖时，各进程独立构建，分别探测并保留各自的模型目录。IndexTTS 2.5 使用 cuDNN 卷积自检。能力探测不加载权重，不能替代模型验收。
 
-`isolated` 提供协议 v3 客户端。独立程序 [talechime-gpu](../crates/talechime-gpu/src/main.rs) 在引擎仓库按平台、架构和运行库构建。进程入口在专有 LocalSet 内调用 [serve](../crates/talechime/src/isolated.rs)，宿主通过 [Channel](../crates/talechime/src/isolated/channel.rs) 进行单请求往返。调用方负责选择可信可执行文件、系统动态库路径和显卡，创建私有临时目录，设置超时，取消时终止并等待进程后回收目录。
+`isolated` 提供协议 v4 客户端。独立程序 [talechime-gpu](../crates/talechime-gpu/src/main.rs) 在引擎仓库按平台、架构和运行库构建。进程入口在专有 LocalSet 内调用 [serve](../crates/talechime/src/isolated.rs)，宿主通过 [Channel](../crates/talechime/src/isolated/channel.rs) 进行单请求往返。调用方负责选择可信可执行文件、系统动态库路径和显卡，创建私有临时目录，设置超时，取消时终止并等待进程后回收目录。
 
 1. 按显式设备查询 Catalog 中逐模型的编译与设备可用性。探测成功不代表权重就绪或实际推理通过。
 2. 加载前核对 backend、model、模型资源和文本处理修订。使用已准备的 Hub 缓存和会话私有音色库加载单个 Engine，不接收外部音色库路径。进程不读播放配置，不持有下载凭据。
-3. 宿主通过 Install 传递私有暂存区内的候选标识及摘要。Synthesize 在已加载的模型上执行明确的语音、分段模式、种子、参数与回读选项。音频通过同序号的浮点 WAV 一次性交接，保留原采样率。只接受 8 至 96 kHz、单声道、有限采样、最多 180 秒及 64 MiB 的 PCM。
+3. 宿主通过 Install 传递私有暂存区内的候选标识及摘要。Synthesize 在已加载的模型上执行明确的语音、分段模式、种子、参数与回读选项。响应头校验序号后，按声明的样本数直接从同一管道读取小端 f32 数据，不落盘，保留原采样率。只接受 8 至 96 kHz、单声道、有限采样、最多 180 秒及 64 MiB 的 PCM。
 4. 正常关闭发送 Shutdown，协议错误和超时丢弃通道。引擎可独立升级，协议不匹配直接拒绝。阅读器 JSON Lines v7 仅负责播放会话。
 
 该接口不识别书籍、角色和任务。宿主先决定参考音色、回读及风格策略。[交付流程](development.md#gpu-引擎交付)不需要宿主源码。

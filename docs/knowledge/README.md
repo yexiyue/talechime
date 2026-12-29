@@ -1,6 +1,6 @@
 # 项目知识库
 
-[独立推理进程](decisions/native-runtime-upgrade.md#独立推理与可选依赖)记录独立引擎构建、候选暂存、PCM 交付、cuDNN 依赖隔离和 IndexTTS 卷积自检的边界。
+[独立推理进程](decisions/native-runtime-upgrade.md#独立推理与可选依赖)记录独立引擎构建、候选暂存、协议 v4 管道交付、cuDNN 依赖隔离和 IndexTTS 卷积自检的边界。
 
 [模型资源与推理会话的归属](decisions/model-resource-ownership.md)记录固定清单、单模型回收、设计计划、转写复用与声线编码边界。
 

@@ -32,6 +32,7 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Channel<W, R> {
 
     pub async fn exchange(&mut self, command: Command) -> Result<(u32, Outcome), ChannelError> {
         let id = self.sequence.checked_add(1).ok_or(ChannelError::Request)?;
+        let synthesis = matches!(command, Command::Synthesize { .. });
         let mut request = serde_json::to_vec(&Request {
             version: VERSION,
             id,
@@ -56,9 +57,21 @@ impl<W: AsyncWrite + Unpin, R: AsyncBufRead + Unpin> Channel<W, R> {
         if bytes.len() > MAX_REPLY || !bytes.ends_with(b"\n") {
             return Err(ChannelError::Response);
         }
-        let reply: Reply = serde_json::from_slice(&bytes).map_err(|_| ChannelError::Response)?;
+        let mut reply: Reply =
+            serde_json::from_slice(&bytes).map_err(|_| ChannelError::Response)?;
         if reply.version != VERSION || reply.id != id {
             return Err(ChannelError::Identity);
+        }
+        if let Outcome::Audio {
+            sample_rate,
+            count,
+            samples,
+        } = &mut reply.outcome
+        {
+            if !synthesis {
+                return Err(ChannelError::Response);
+            }
+            *samples = super::audio::read(&mut self.output, *sample_rate, *count).await?;
         }
         Ok((id, reply.outcome))
     }

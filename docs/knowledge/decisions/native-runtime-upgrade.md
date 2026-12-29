@@ -23,3 +23,5 @@ macOS ARM 使用无权重测试、隔离特性编译和桌面宿主编译验证�
 2026-12-29，试构建 v2 移除了宿主自定义回调。首发组件使用协议 v3，增加资源与文本修订检查并移除外部音色库路径。引擎提供预编译程序，加载模型后返回能力和回读状态。候选音色在私有目录按资产摘要核对，合成使用已规划文本、风格、种子与验证选项。引擎不解析宿主业务标识。系统动态库不包含 Candle 专用内核，编译留在引擎仓库。[交付流程](../../development.md#gpu-引擎交付)区分构建、发布与真机验收。
 
 2026-12-29，cargo-dist 0.32.0 在同一 crate 内即使有 required-features 也把两个程序列入 CLI 安装计划。将 [talechime-gpu](../../../crates/talechime-gpu/Cargo.toml) 拆成非发布 crate 后，重新执行 `dist plan --tag talechime-v0.8.1 --output-format=json`，三个平台均只列出 CLI。GPU 归档另外携带该平台 CUDA、cuDNN 组合的许可证。
+
+2026-12-30，Windows 独立推理 v3 在模型已返回 PCM 后报告 OutputFailed。旧错误合并了采样验证、创建 WAV、写入和提交文件，无法定位具体系统调用。v4 用同一私有管道交接结果，避免成功生成后再次依赖文件系统。保留参考暂存和样本检查，区分音频格式与预算错误。macOS 的 [管道回归](../../../crates/talechime/src/isolated/audio.rs)覆盖分块、小端、帧边界与损坏响应。Windows、Linux 实机 GPU 仍待验证。

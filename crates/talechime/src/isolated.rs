@@ -1,5 +1,6 @@
 //! A single-model inference process for hosts that need PCM rather than playback.
 //! Run on a dedicated LocalSet. The caller owns device selection and generation policy.
+mod audio;
 mod channel;
 mod protocol;
 mod render;
@@ -7,7 +8,7 @@ mod staging;
 pub use channel::{Channel, ChannelError};
 pub use protocol::{Command, Failure, MAX_PCM_BYTES, ModelKey, Outcome, Synthesis, VERSION};
 use protocol::{MAX_FRAME, Reply, Request};
-pub use staging::{create as create_scratch, stage_candidate, take_pcm};
+pub use staging::{create as create_scratch, stage_candidate};
 
 use crate::{Device, DownloadConfig, Engine, ModelOptions, Registry};
 use anyhow::ensure;
@@ -170,12 +171,7 @@ async fn exchange_frames(
             }
             Command::Synthesize { unit } if let Some(engine) = loaded.as_ref() => {
                 match render::synthesize(engine, unit).await {
-                    Ok(pcm) => match staging::write_audio(scratch, id, pcm) {
-                        Ok(()) => Outcome::Audio,
-                        Err(_) => Outcome::Failed {
-                            reason: Failure::OutputFailed,
-                        },
-                    },
+                    Ok(pcm) => audio::encode(pcm),
                     Err(_) => Outcome::Failed {
                         reason: Failure::SynthesisFailed,
                     },
@@ -192,15 +188,14 @@ async fn exchange_frames(
             },
         };
         let closing = matches!(outcome, Outcome::Closed);
-        let frame = serde_json::to_vec(&Reply {
-            version: VERSION,
-            id,
-            outcome,
-        })?;
-        ensure!(frame.len() < protocol::MAX_REPLY);
-        output.write_all(&frame)?;
-        output.write_all(b"\n")?;
-        output.flush()?;
+        audio::write_reply(
+            &mut output,
+            &Reply {
+                version: VERSION,
+                id,
+                outcome,
+            },
+        )?;
         if closing {
             break;
         }
@@ -217,7 +212,7 @@ mod tests {
     #[test]
     fn validates_session_frames() {
         let parse = |mut data: &[u8], previous| next(&mut data, previous);
-        let valid = b"{\"version\":3,\"id\":1,\"command\":{\"action\":\"probe\"}}\n";
+        let valid = b"{\"version\":4,\"id\":1,\"command\":{\"action\":\"probe\"}}\n";
         assert!(parse(valid, 0).is_ok());
         assert!(parse(valid, 1).is_err());
         assert!(parse(&valid[..valid.len() - 1], 0).is_err());

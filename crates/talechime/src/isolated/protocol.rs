@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 pub(super) const MAX_REPLY: usize = 2 * 1024 * 1024;
 pub const MAX_FRAME: usize = 64 * 1024;
 pub const MAX_PCM_BYTES: usize = 64 * 1024 * 1024;
@@ -56,7 +56,13 @@ pub enum Outcome {
         voice: String,
         capabilities: Box<crate::Capabilities>,
     },
-    Audio,
+    /// The JSON header is followed immediately by exactly `count` LE f32 samples.
+    Audio {
+        sample_rate: u32,
+        count: u32,
+        #[serde(skip)]
+        samples: Vec<f32>,
+    },
     Closed,
     Failed {
         reason: Failure,
@@ -72,7 +78,8 @@ pub enum Failure {
     UnexpectedCommand,
     InstallationFailed,
     SynthesisFailed,
-    OutputFailed,
+    InvalidPcm,
+    AudioLimit,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
