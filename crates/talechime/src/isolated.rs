@@ -35,6 +35,33 @@ pub fn available_models(registry: &Registry, device: Device) -> anyhow::Result<V
     Ok(models)
 }
 
+fn session_registry(scratch: &Path, hub_cache: PathBuf) -> anyhow::Result<Registry> {
+    Registry::with_storage_paths(
+        scratch.join("data"),
+        scratch.join("cache"),
+        &DownloadConfig {
+            cache_dir: hub_cache,
+            endpoint: None,
+            token: None,
+        },
+        Default::default(),
+    )
+}
+
+fn probe(scratch: &Path, device: Device) -> Outcome {
+    match session_registry(scratch, scratch.join("hub"))
+        .and_then(|registry| available_models(&registry, device))
+    {
+        Ok(models) if !models.is_empty() => Outcome::Available { models },
+        Ok(_) => Outcome::Failed {
+            reason: Failure::DeviceUnavailable,
+        },
+        Err(_) => Outcome::Failed {
+            reason: Failure::RegistryFailed,
+        },
+    }
+}
+
 async fn load(
     scratch: &Path,
     device: Device,
@@ -44,23 +71,13 @@ async fn load(
     voices: PathBuf,
 ) -> anyhow::Result<(Engine, Registry)> {
     ensure!(hub_cache.is_absolute() && voices.is_absolute());
-    let data = scratch.join("data");
-    let registry = Registry::with_storage_paths(
-        data.clone(),
-        scratch.join("cache"),
-        &DownloadConfig {
-            cache_dir: hub_cache,
-            endpoint: None,
-            token: None,
-        },
-        Default::default(),
-    )?;
+    let registry = session_registry(scratch, hub_cache)?;
     ensure!(
         registry
             .available_devices_for(&backend, Some(&model))
             .contains(&device)
     );
-    let mut options = ModelOptions::new(backend, data);
+    let mut options = ModelOptions::new(backend, scratch.join("data"));
     options.model = Some(model);
     options.voices = Some(voices);
     options.device = device;
@@ -121,28 +138,7 @@ async fn serve_io<T: DeserializeOwned>(
     while let Some(Request { id, command, .. }) = next::<T>(&mut input, previous)? {
         previous = id;
         let outcome = match command {
-            Command::Probe if loaded.is_none() => {
-                match Registry::with_storage_paths(
-                    scratch.join("probe"),
-                    scratch.join("cache"),
-                    &DownloadConfig {
-                        cache_dir: scratch.join("hub"),
-                        endpoint: None,
-                        token: None,
-                    },
-                    Default::default(),
-                )
-                .and_then(|r| available_models(&r, device))
-                {
-                    Ok(models) if models.is_empty() => Outcome::Failed {
-                        reason: Failure::DeviceUnavailable,
-                    },
-                    Ok(models) => Outcome::Available { models },
-                    Err(_) => Outcome::Failed {
-                        reason: Failure::RegistryFailed,
-                    },
-                }
-            }
+            Command::Probe if loaded.is_none() => probe(scratch, device),
             Command::Load {
                 backend,
                 model,
@@ -221,7 +217,7 @@ mod tests {
     #[test]
     fn uncompiled_devices_are_never_reported() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let registry = Registry::new(Some(dir.path().into()))?;
+        let registry = session_registry(dir.path(), dir.path().join("hub"))?;
         assert!(available_models(&registry, Device::Auto)?.is_empty());
         Ok(())
     }
