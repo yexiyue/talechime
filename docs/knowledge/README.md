@@ -1,8 +1,11 @@
 # 项目知识库
 
+[对白提取的对齐与内存](decisions/dialogue-isolation.md)记录 Bandit v2 分块、输出轴顺序和真实验证边界。
+
+
 [独立推理进程](decisions/native-runtime-upgrade.md#独立推理与可选依赖)记录独立引擎构建、候选暂存、协议 v4 管道交付、cuDNN 依赖隔离和 IndexTTS 卷积自检的边界。
 
-[模型资源与推理会话的归属](decisions/model-resource-ownership.md)记录固定清单、单模型回收、设计计划、转写复用与声线编码边界。
+[模型资源与推理会话的归属](decisions/model-resource-ownership.md)记录固定清单、单模型回收、设计计划、转写复用与声线编码边界。2026-12-30 补充 SenseVoiceSmall 转写与回读的参数隔离验证。
 
 保存和迭代开发中的规划、技术决策与可复用经验。开始任务先查相关条目，再核对当前源码、锁定依赖和所属规格；日期、平台或版本不同的历史结论不是当前行为的证明。维护流程见 [AGENTS.md](../../AGENTS.md#开发与知识积累工作流)。
 

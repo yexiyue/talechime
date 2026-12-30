@@ -1,10 +1,14 @@
 //! CPU readback model group. Explicit preparation, no inference-time downloads.
 mod sensevoice;
 mod worker;
+pub use sensevoice::SenseVoice;
+
 use std::{path::PathBuf, rc::Rc};
 use talechime_core::verification::{Recognizer, Verifier};
 use talechime_protocol::{Event, RecognizerIdentity};
 
+/// Fixed SenseVoiceSmall INT8 snapshot used by readback and standalone transcription.
+pub const SENSEVOICE_MANIFEST: &str = include_str!("asr/sensevoice.json");
 pub const QWEN_REVISION: &str = "7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c";
 pub const SENSEVOICE_REVISION: &str = "2365baeacb507f821a0c8120fcee3d484dba7a07";
 
@@ -35,8 +39,8 @@ pub async fn prepare(
         "invalid ASR thread count"
     );
     for (name, manifest) in [
-        ("qwen06", include_str!("asr/qwen06.json")),
-        ("sensevoice", include_str!("asr/sensevoice.json")),
+        ("qwen06", crate::QWEN_ASR_MANIFEST),
+        ("sensevoice", SENSEVOICE_MANIFEST),
     ] {
         crate::resources::prepare_cached(
             &format!("asr/{name}"),
@@ -66,8 +70,7 @@ pub async fn load_qwen(
     downloads: &crate::downloads::Downloads,
 ) -> anyhow::Result<Rc<dyn Recognizer>> {
     let qwen =
-        crate::resources::resolve_manifest(include_str!("asr/qwen06.json"), downloads.clone())
-            .await?;
+        crate::resources::resolve_manifest(crate::QWEN_ASR_MANIFEST, downloads.clone()).await?;
     spawn_qwen(worker::Model::QwenFiles {
         config: file(&qwen, "config.json")?,
         tokenizer: file(&qwen, "tokenizer.json")?,
@@ -95,8 +98,7 @@ pub async fn load_sensevoice(
 ) -> anyhow::Result<Rc<dyn Recognizer>> {
     anyhow::ensure!((1..=32).contains(&threads), "invalid ASR thread count");
     let sensevoice =
-        crate::resources::resolve_manifest(include_str!("asr/sensevoice.json"), downloads.clone())
-            .await?;
+        crate::resources::resolve_manifest(SENSEVOICE_MANIFEST, downloads.clone()).await?;
     spawn_sensevoice(
         worker::Model::SenseVoiceFiles {
             model: file(&sensevoice, "model.int8.onnx")?,

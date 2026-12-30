@@ -57,6 +57,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 有效 PCM 前缀之后仍可能合成失败。`recv()` 返回错误后保持 Failed；None 也可能来自取消，不能仅靠流耗尽认定成功，需检查 `SynthesisState::Completed`。生成完成不表示播放完成。
 
+## 参考录音转写
+
+当前源码启用 `transcription` 可用 `talechime::QwenTranscriber`，同时启用 `asr` 可用 `talechime::SenseVoiceTranscriber`。两者的接口相同，宿主只需准备所选模型的 `manifest()`。SenseVoiceSmall INT8 使用与回读相同的固定快照，包含 `model.int8.onnx`、`tokens.txt` 和 `LICENSE`。会话只读本地 Hub 缓存，不会自动下载或启动双模型回读。
+
+```rust,no_run
+use std::path::Path;
+use talechime::{SenseVoiceTranscriber, transcription::Transcript};
+
+fn draft(cache: &Path, mono16k: &[f32]) -> anyhow::Result<Transcript> {
+    let mut session = SenseVoiceTranscriber::default();
+    session.transcribe(cache, mono16k)
+}
+```
+
+在阻塞工作线程上复用会话，传入 16 kHz 单声道 `f32` PCM。非有限采样会报错。SDK 每 30 秒分段，跳过静音和不足 400 个采样点的片段。`default()` 遇到有效片段才加载模型，全静音即使没有缓存也返回空结果。`load(cache)?` 可提前校验并加载。缓存目录、文件目标或文件元数据变化后，下一次识别会重新校验。
+
+SenseVoice 自动识别语种并启用逆文本归一化。`Transcript.text` 保留模型标点、移除控制标签，`language` 取首个识别出的语种代码（`zh`、`en`、`ja`、`ko`、`yue`），未识别时为空。宿主负责核对草稿，尤其是数字和专名，再用于音色导入。
+
 ## 可选回读校验
 
 显式 `prepare_readback` 后用 `engine.set_verifier` 装配一次，按次 `synthesize_verified(..., VerificationOptions)` 或设置 `PlanSessionOptions.verification`；默认关闭。`Verifier::report` 支持只有已有音频的报告场景，不需要 TTS 或播放。完整策略、事件、取消与示例见[回读校验](readback.md)。

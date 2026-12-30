@@ -1,12 +1,15 @@
-//! Offline Qwen3-ASR transcription, independent of synthesis and dual-model readback.
+//! Offline single-model transcription, independent of synthesis and dual-model readback.
+use crate::snapshot::Snapshot;
 use crate::{PinnedFile, PinnedManifest};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::LazyLock,
-    time::SystemTime,
 };
+#[cfg(feature = "asr")]
+use talechime_backends::asr::SenseVoice;
 use talechime_qwen3_asr::{AsrInference, TranscribeOptions};
 
 struct Resources {
@@ -15,7 +18,7 @@ struct Resources {
     files: Vec<PinnedFile>,
 }
 
-static RESOURCES: LazyLock<Resources> = LazyLock::new(|| {
+fn resources(json: &'static str) -> Resources {
     #[derive(Deserialize)]
     struct Entry<'a> {
         repo: &'a str,
@@ -25,8 +28,8 @@ static RESOURCES: LazyLock<Resources> = LazyLock::new(|| {
         sha256: &'a str,
     }
 
-    let entries: Vec<Entry<'static>> = serde_json::from_str(talechime_backends::QWEN_ASR_MANIFEST)
-        .expect("invalid embedded Qwen3-ASR manifest");
+    let entries: Vec<Entry<'static>> =
+        serde_json::from_str(json).expect("invalid embedded ASR manifest");
     let (repo, revision) = (entries[0].repo, entries[0].revision);
     let files = entries
         .into_iter()
@@ -44,7 +47,17 @@ static RESOURCES: LazyLock<Resources> = LazyLock::new(|| {
         revision,
         files,
     }
-});
+}
+
+impl Resources {
+    fn manifest(&'static self) -> PinnedManifest {
+        PinnedManifest {
+            repo: self.repo,
+            revision: self.revision,
+            files: &self.files,
+        }
+    }
+}
 
 /// Text and first detected language across non-silent segments.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -55,75 +68,82 @@ pub struct Transcript {
     pub language: String,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct FileStamp {
-    target: PathBuf,
-    len: u64,
-    modified: SystemTime,
-    created: Option<SystemTime>,
-    #[cfg(unix)]
-    identity: (u64, u64, i64, i64),
+trait Model: Sized {
+    fn manifest() -> PinnedManifest;
+    fn load_files(required: impl Fn(&str) -> Result<PathBuf>) -> Result<Self>;
+    fn recognize(&mut self, samples: &[f32]) -> Result<Transcript>;
 }
 
-impl FileStamp {
-    fn read(target: PathBuf) -> Result<Self> {
-        #[cfg(unix)]
-        use std::os::unix::fs::MetadataExt;
-        let meta = target.metadata()?;
-        Ok(Self {
-            target,
-            len: meta.len(),
-            modified: meta.modified()?,
-            created: meta.created().ok(),
-            #[cfg(unix)]
-            identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+impl Model for AsrInference {
+    fn manifest() -> PinnedManifest {
+        static FILES: LazyLock<Resources> =
+            LazyLock::new(|| resources(talechime_backends::QWEN_ASR_MANIFEST));
+        FILES.manifest()
+    }
+
+    fn load_files(required: impl Fn(&str) -> Result<PathBuf>) -> Result<Self> {
+        Ok(AsrInference::load_files(
+            &required("config.json")?,
+            &required("tokenizer.json")?,
+            &required("model.safetensors")?,
+            candle_core::Device::Cpu,
+        )?)
+    }
+
+    fn recognize(&mut self, samples: &[f32]) -> Result<Transcript> {
+        let result = self.transcribe_samples(
+            samples,
+            TranscribeOptions::default().with_max_new_tokens(512),
+        )?;
+        Ok(Transcript {
+            text: result.text,
+            language: result.language,
         })
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct Snapshot {
-    cache: PathBuf,
-    files: Vec<FileStamp>,
-}
+#[cfg(feature = "asr")]
+impl Model for SenseVoice {
+    fn manifest() -> PinnedManifest {
+        static FILES: LazyLock<Resources> =
+            LazyLock::new(|| resources(talechime_backends::asr::SENSEVOICE_MANIFEST));
+        FILES.manifest()
+    }
 
-impl Snapshot {
-    // Re-resolve snapshot links on each call so a replaced link invalidates
-    // the session even if the old blob still exists.
-    fn read(cache: &Path, manifest: PinnedManifest) -> Result<Self> {
-        let files = manifest
-            .files
-            .iter()
-            .map(|file| {
-                let target = manifest
-                    .cached_path(cache, file.name)?
-                    .with_context(|| format!("missing ASR file {}", file.name))?;
-                let stamp = FileStamp::read(target)?;
-                ensure!(
-                    stamp.len == file.size,
-                    "invalid ASR file size for {}",
-                    file.name
-                );
-                Ok(stamp)
-            })
-            .collect::<Result<_>>()?;
-        Ok(Self {
-            cache: cache.to_owned(),
-            files,
+    fn load_files(required: impl Fn(&str) -> Result<PathBuf>) -> Result<Self> {
+        Self::for_transcription(&required("model.int8.onnx")?, &required("tokens.txt")?)
+    }
+
+    fn recognize(&mut self, samples: &[f32]) -> Result<Transcript> {
+        let result = self.transcribe_samples(samples)?;
+        Ok(Transcript {
+            text: result.text,
+            language: sensevoice_language(&result.labels).to_owned(),
         })
     }
 }
 
-struct Loaded {
+#[cfg(feature = "asr")]
+fn sensevoice_language(labels: &[String]) -> &str {
+    labels
+        .iter()
+        .find_map(|label| {
+            let code = label.strip_prefix("<|")?.strip_suffix("|>")?;
+            matches!(code, "zh" | "en" | "ja" | "ko" | "yue").then_some(code)
+        })
+        .unwrap_or_default()
+}
+
+struct Loaded<M> {
     snapshot: Snapshot,
-    model: AsrInference,
+    model: M,
 }
 
-impl Loaded {
+impl<M: Model> Loaded<M> {
     fn open(cache: &Path) -> Result<Self> {
-        let manifest = QwenTranscriber::manifest();
+        let manifest = M::manifest();
         let snapshot = Snapshot::read(cache, manifest)?;
-        let mut paths = std::collections::HashMap::new();
+        let mut paths = HashMap::new();
         for file in manifest.files {
             let path = manifest
                 .verified_path(cache, file.name)?
@@ -133,54 +153,22 @@ impl Loaded {
         let required = |name: &str| {
             paths
                 .get(name)
+                .cloned()
                 .with_context(|| format!("missing ASR manifest entry {name}"))
         };
-        let model = AsrInference::load_files(
-            required("config.json")?,
-            required("tokenizer.json")?,
-            required("model.safetensors")?,
-            candle_core::Device::Cpu,
-        )?;
+        let model = M::load_files(required)?;
         ensure!(
             snapshot == Snapshot::read(cache, manifest)?,
             "ASR snapshot changed while loading"
         );
         Ok(Self { snapshot, model })
     }
-}
 
-/// Reusable CPU recognizer. Use on a blocking worker. No method downloads files.
-#[derive(Default)]
-pub struct QwenTranscriber {
-    loaded: Option<Loaded>,
-}
-
-impl QwenTranscriber {
-    /// Fixed resources for explicit inspection and preparation.
-    pub fn manifest() -> PinnedManifest {
-        PinnedManifest {
-            repo: RESOURCES.repo,
-            revision: RESOURCES.revision,
-            files: &RESOURCES.files,
-        }
-    }
-
-    /// Verify the pinned snapshot and load immediately, even without audio.
-    pub fn load(cache: &Path) -> Result<Self> {
-        Ok(Self {
-            loaded: Some(Loaded::open(cache)?),
-        })
-    }
-
-    /// Recognize mono 16 kHz PCM. A default session loads lazily on speech.
-    /// A changed cache, link or file stamp requires full verification again.
-    pub fn transcribe(&mut self, cache: &Path, samples: &[f32]) -> Result<Transcript> {
-        if let Some(loaded) = &self.loaded
-            && (cache != loaded.snapshot.cache
-                || !Snapshot::read(cache, QwenTranscriber::manifest())
-                    .is_ok_and(|s| s == loaded.snapshot))
+    fn transcribe(slot: &mut Option<Self>, cache: &Path, samples: &[f32]) -> Result<Transcript> {
+        if let Some(loaded) = slot.as_ref()
+            && !loaded.snapshot.is_current(cache, M::manifest())
         {
-            self.loaded = None;
+            *slot = None;
         }
         ensure!(
             samples.iter().all(|s| s.is_finite()),
@@ -191,13 +179,11 @@ impl QwenTranscriber {
             if chunk.len() < 400 || chunk.iter().all(|s| s.abs() <= 1e-7) {
                 continue;
             }
-            let loaded = match &mut self.loaded {
+            let loaded = match &mut *slot {
                 Some(loaded) => loaded,
                 slot @ None => slot.insert(Loaded::open(cache)?),
             };
-            let result = loaded
-                .model
-                .transcribe_samples(chunk, TranscribeOptions::default().with_max_new_tokens(512))?;
+            let result = loaded.model.recognize(chunk)?;
             let text = result.text.trim();
             if !text.is_empty() {
                 if !output.text.is_empty() {
@@ -213,9 +199,112 @@ impl QwenTranscriber {
     }
 }
 
+/// Reusable Qwen3-ASR CPU recognizer.
+/// Use on a blocking worker. No method downloads files.
+#[derive(Default)]
+pub struct QwenTranscriber {
+    loaded: Option<Loaded<AsrInference>>,
+}
+
+impl QwenTranscriber {
+    /// Fixed resources for explicit inspection and preparation.
+    pub fn manifest() -> PinnedManifest {
+        AsrInference::manifest()
+    }
+
+    /// Verify the pinned snapshot and load immediately, even without audio.
+    pub fn load(cache: &Path) -> Result<Self> {
+        Ok(Self {
+            loaded: Some(Loaded::open(cache)?),
+        })
+    }
+
+    /// Recognize mono 16 kHz PCM. A default session loads lazily on speech.
+    /// A changed cache, link or file stamp requires full verification again.
+    pub fn transcribe(&mut self, cache: &Path, samples: &[f32]) -> Result<Transcript> {
+        Loaded::transcribe(&mut self.loaded, cache, samples)
+    }
+}
+
+/// Reusable SenseVoiceSmall INT8 CPU recognizer with automatic language detection and ITN.
+/// Use on a blocking worker. No method downloads files.
+#[cfg(feature = "asr")]
+#[derive(Default)]
+pub struct SenseVoiceTranscriber {
+    loaded: Option<Loaded<SenseVoice>>,
+}
+
+#[cfg(feature = "asr")]
+impl SenseVoiceTranscriber {
+    /// Fixed resources for explicit inspection and preparation.
+    pub fn manifest() -> PinnedManifest {
+        SenseVoice::manifest()
+    }
+
+    /// Verify the pinned snapshot and load immediately, even without audio.
+    pub fn load(cache: &Path) -> Result<Self> {
+        Ok(Self {
+            loaded: Some(Loaded::open(cache)?),
+        })
+    }
+
+    /// Recognize mono 16 kHz PCM. A default session loads lazily on speech.
+    /// A changed cache, link or file stamp requires full verification again.
+    pub fn transcribe(&mut self, cache: &Path, samples: &[f32]) -> Result<Transcript> {
+        Loaded::transcribe(&mut self.loaded, cache, samples)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "asr")]
+    #[test]
+    fn sensevoice_uses_the_complete_readback_snapshot() {
+        let manifest = crate::SenseVoiceTranscriber::manifest();
+        assert_eq!(
+            manifest.revision,
+            talechime_backends::asr::SENSEVOICE_REVISION
+        );
+        let mut names: Vec<_> = manifest.files.iter().map(|file| file.name).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["LICENSE", "model.int8.onnx", "tokens.txt"]);
+    }
+
+    #[cfg(feature = "asr")]
+    #[test]
+    fn sensevoice_offline_session_skips_silence_and_rejects_missing_files() -> Result<()> {
+        fn assert_send<T: Send>() {}
+        assert_send::<crate::SenseVoiceTranscriber>();
+        let root = tempfile::tempdir()?;
+        let cache = root.path();
+        let mut session = crate::SenseVoiceTranscriber::default();
+        for samples in [&[][..], &[0.25; 399], &[0.; 400], &[1e-7; 800]] {
+            assert_eq!(session.transcribe(cache, samples)?, Transcript::default());
+        }
+        assert!(session.transcribe(cache, &[f32::NAN]).is_err());
+        assert!(session.transcribe(cache, &[0.25; 400]).is_err());
+        assert!(session.loaded.is_none());
+        assert!(crate::SenseVoiceTranscriber::load(cache).is_err());
+        assert!(cache.read_dir()?.next().is_none());
+        Ok(())
+    }
+
+    #[cfg(feature = "asr")]
+    #[test]
+    fn sensevoice_language_ignores_emotion_event_and_itn_tags() {
+        let labels = [
+            "<|NEUTRAL|>",
+            "<|Speech|>",
+            "<|withitn|>",
+            "<|yue|>",
+            "<|en|>",
+        ]
+        .map(String::from);
+        assert_eq!(sensevoice_language(&labels[..3]), "");
+        assert_eq!(sensevoice_language(&labels), "yue");
+    }
 
     #[test]
     fn lazy_session_needs_no_model_for_silence() -> Result<()> {
@@ -242,55 +331,16 @@ mod tests {
         let samples = vec![0.001; 8000];
         for _ in 0..2 {
             // A stable snapshot must retain its allocation across both calls.
-            let before = session.loaded.as_ref().unwrap().snapshot.files.as_ptr();
+            let before = session.loaded.as_ref().unwrap().snapshot.allocation();
             session.transcribe(&cache, &samples)?;
             assert_eq!(
-                session.loaded.as_ref().unwrap().snapshot.files.as_ptr(),
+                session.loaded.as_ref().unwrap().snapshot.allocation(),
                 before
             );
         }
         let empty = tempfile::tempdir()?;
         assert!(session.transcribe(empty.path(), &samples).is_err());
         assert!(session.loaded.is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn snapshot_detects_root_change_replacement_and_removal() -> Result<()> {
-        let manifest = PinnedManifest {
-            repo: "test/model",
-            revision: QwenTranscriber::manifest().revision,
-            files: &[PinnedFile {
-                name: "config.json",
-                size: 2,
-                sha256: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
-            }],
-        };
-        let root = tempfile::tempdir()?;
-        let create = |cache: &Path| -> Result<PathBuf> {
-            let dir = cache
-                .join("models--test--model/snapshots")
-                .join(manifest.revision);
-            std::fs::create_dir_all(&dir)?;
-            let file = dir.join("config.json");
-            std::fs::write(&file, b"{}")?;
-            Ok(file)
-        };
-        let cache = root.path().join("a");
-        let other = root.path().join("b");
-        let file = create(&cache)?;
-        let replacement = create(&other)?;
-        let original = Snapshot::read(&cache, manifest)?;
-        assert_eq!(original, Snapshot::read(&cache, manifest)?);
-        assert_ne!(original, Snapshot::read(&other, manifest)?);
-        std::fs::File::options()
-            .write(true)
-            .open(&replacement)?
-            .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))?;
-        std::fs::remove_file(&file)?;
-        assert!(Snapshot::read(&cache, manifest).is_err());
-        std::fs::rename(replacement, file)?;
-        assert_ne!(original, Snapshot::read(&cache, manifest)?);
         Ok(())
     }
 }

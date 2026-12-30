@@ -5017,6 +5017,7 @@ name = "talechime"
 version = "0.8.1"
 dependencies = [
  "anyhow",
+ "audioadapter-buffers",
  "candle-core",
  "candle-nn",
  "clap",
@@ -5024,10 +5025,13 @@ dependencies = [
  "futures",
  "hound",
  "rodio",
+ "rubato",
+ "rustfft",
  "serde",
  "serde_json",
  "talechime-backends",
  "talechime-core",
+ "talechime-ort",
  "talechime-protocol",
  "talechime-qwen3-asr",
  "talechime-qwen3-tts",

@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CARGO_INCREMENTAL: '0'
+      LIBRARY_FEATURES: talechime/qwen,talechime/voxcpm,talechime/omnivoice,talechime/cosyvoice3,talechime/indextts,talechime/moss-candle,talechime/asr,talechime/transcription,talechime/dialogue-isolation,talechime/kokoro
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,10 +29,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libssl-dev pkg-config cmake ninja-build
       - run: cargo fmt --all --check
       - run: python3 .github/scripts/test_publish_libraries.py
-      - run: cargo test --locked --workspace --features talechime/qwen,talechime/voxcpm,talechime/omnivoice,talechime/cosyvoice3,talechime/indextts,talechime/moss-candle,talechime/asr,talechime/kokoro --lib --tests --examples
-      - run: cargo clippy --locked --workspace --all-targets --features talechime/qwen,talechime/voxcpm,talechime/omnivoice,talechime/cosyvoice3,talechime/indextts,talechime/moss-candle,talechime/asr,talechime/kokoro -- -D warnings
+      - name: Test workspace libraries
+        run: cargo test --locked --workspace --features "$LIBRARY_FEATURES" --lib --tests --examples
+      - name: Lint workspace libraries
+        run: cargo clippy --locked --workspace --all-targets --features "$LIBRARY_FEATURES" -- -D warnings
       - run: cargo test --locked -p talechime --no-default-features
-      - run: cargo doc --locked --no-deps --document-private-items --workspace --features talechime/qwen,talechime/voxcpm,talechime/omnivoice,talechime/cosyvoice3,talechime/indextts,talechime/moss-candle,talechime/asr,talechime/kokoro --examples
+      - name: Document workspace libraries
+        run: cargo doc --locked --no-deps --document-private-items --workspace --features "$LIBRARY_FEATURES" --examples
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Publish dependency graph

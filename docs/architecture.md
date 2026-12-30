@@ -1,5 +1,10 @@
 # 架构与集成
 
+
+## 对白提取
+
+[对白提取 SDK](dialogue.md)独立于合成路由。宿主管理采集和采用，SDK 会话持有模型、分块和时频变换，固定清单负责资源边界。与独立转写共用缓存身份检查，缓存变化时不沿用旧会话。
+
 ## 独立推理
 
 需要可选依赖时，各进程独立构建，分别探测并保留各自的模型目录。IndexTTS 2.5 使用 cuDNN 卷积自检。能力探测不加载权重，不能替代模型验收。
@@ -17,7 +22,9 @@
 
 合成、设计和宿主自定义清单分别通过 `ResolvedModel::resource_plan`、`Registry::design_plan` 和 `PinnedManifest::plan` 返回同一类型的 `ResourcePlan`。计划冻结下载配置和缺失集。自定义清单可用 `inspect` 离线盘点，加载时使用 `verified_path` 或 `read_verified`。`Registry::shared_design_models` 声明可合并的任务。具体取舍见[职责决策](knowledge/decisions/model-resource-ownership.md)。
 
-启用 `transcription` 后可调用 `QwenTranscriber::manifest()`，为已准备的缓存保留一个 `QwenTranscriber::default()`，用 `session.transcribe(cache, samples)` 传入 16 kHz 单声道 PCM。启用 `speaker-embedding` 后通过 `speaker::EcapaEncoder` 加载已验证的权重并编码。两者可独立使用。
+[参考录音转写](library.md#参考录音转写)由宿主选择 `QwenTranscriber`（`transcription`）或 `SenseVoiceTranscriber`（`transcription` 和 `asr`）。两者分别复用对应的回读清单，独立持有模型会话，共用快照检查、离线校验和分段逻辑。SenseVoice 转写从模型元数据读取 `lang_auto` 和 `with_itn`。回读仍使用 `lang_zh` 和 `without_itn`，保留原有复核策略与取消机制。
+
+启用 `speaker-embedding` 后通过 `speaker::EcapaEncoder` 加载已验证的权重并编码，可独立于转写使用。
 
 Talechime 拥有语音合成和播放；章节获取、阅读界面、角色识别及角色音色绑定由使用方拥有。
 

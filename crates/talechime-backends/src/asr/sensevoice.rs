@@ -7,7 +7,23 @@ use talechime_ort::{
     session::{RunOptions, Session},
     value::Tensor,
 };
-pub(super) struct SenseVoice {
+
+enum Mode {
+    Readback,
+    Transcription,
+}
+
+impl Mode {
+    fn metadata_keys(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Readback => ("lang_zh", "without_itn"),
+            Self::Transcription => ("lang_auto", "with_itn"),
+        }
+    }
+}
+
+/// CPU recognizer for verified SenseVoiceSmall INT8 files.
+pub struct SenseVoice {
     session: Session,
     tokens: Vec<String>,
     mean: Vec<f32>,
@@ -23,6 +39,23 @@ impl SenseVoice {
         token_file: &Path,
         threads: usize,
     ) -> anyhow::Result<Self> {
+        Self::open(model, token_file, threads, Mode::Readback)
+    }
+
+    /// Load a standalone session with automatic language detection and inverse text normalization.
+    pub fn for_transcription(model: &Path, token_file: &Path) -> anyhow::Result<Self> {
+        Self::open(model, token_file, 4, Mode::Transcription)
+    }
+
+    /// Recognize one mono 16 kHz segment on the calling thread.
+    pub fn transcribe_samples(
+        &mut self,
+        samples: &[f32],
+    ) -> anyhow::Result<talechime_core::verification::Transcript> {
+        self.transcribe(samples, &AtomicBool::new(false), &RunOptions::new()?)
+    }
+
+    fn open(model: &Path, token_file: &Path, threads: usize, mode: Mode) -> anyhow::Result<Self> {
         anyhow::ensure!((1..=32).contains(&threads), "invalid ASR threads");
         let session = talechime_ort::session_builder()?
             .with_intra_threads(threads)
@@ -47,8 +80,9 @@ impl SenseVoice {
             .collect::<Result<Vec<f32>, _>>()?;
         let width = get("lfr_window_size")?.parse()?;
         let shift = get("lfr_window_shift")?.parse()?;
-        let language = get("lang_zh")?.parse()?;
-        let norm = get("without_itn")?.parse()?;
+        let (language_key, norm_key) = mode.metadata_keys();
+        let language = get(language_key)?.parse()?;
+        let norm = get(norm_key)?.parse()?;
         anyhow::ensure!(
             width == 7 && shift == 6 && mean.len() == 560 && stddev.len() == 560,
             "unsupported SenseVoice frontend"
@@ -116,35 +150,42 @@ impl SenseVoice {
             shape.len() == 3 && shape[0] == 1 && shape[2] as usize == self.tokens.len(),
             "unexpected ASR logits"
         );
-        let mut last = usize::MAX;
-        let mut text = String::new();
-        let mut labels: Vec<String> = Vec::new();
-        for row in logits.chunks_exact(self.tokens.len()) {
-            anyhow::ensure!(row.iter().all(|x| x.is_finite()), "nonfinite ASR logits");
-            let token = row
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .map(|x| x.0)
-                .ok_or_else(|| anyhow::anyhow!("empty ASR logits"))?;
-            if token != last && token != 0 {
-                let piece = &self.tokens[token];
-                if piece.starts_with("<|") {
-                    // Emotion/event/language tags are report metadata, not text.
-                    if !labels.iter().any(|label| label == piece) {
-                        labels.push(piece.to_owned());
-                    }
-                } else {
-                    text.push_str(piece);
-                }
-            }
-            last = token;
-        }
-        Ok(talechime_core::verification::Transcript {
-            text: text.replace('▁', " ").trim().to_owned(),
-            labels,
-        })
+        decode(&self.tokens, logits)
     }
+}
+
+fn decode(
+    tokens: &[String],
+    logits: &[f32],
+) -> anyhow::Result<talechime_core::verification::Transcript> {
+    let mut last = usize::MAX;
+    let mut text = String::new();
+    let mut labels: Vec<String> = Vec::new();
+    for row in logits.chunks_exact(tokens.len()) {
+        anyhow::ensure!(row.iter().all(|x| x.is_finite()), "nonfinite ASR logits");
+        let token = row
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|x| x.0)
+            .ok_or_else(|| anyhow::anyhow!("empty ASR logits"))?;
+        if token != last && token != 0 {
+            let piece = &tokens[token];
+            if piece.starts_with("<|") {
+                // Emotion/event/language tags are report metadata, not text.
+                if !labels.iter().any(|label| label == piece) {
+                    labels.push(piece.to_owned());
+                }
+            } else {
+                text.push_str(piece);
+            }
+        }
+        last = token;
+    }
+    Ok(talechime_core::verification::Transcript {
+        text: text.replace('▁', " ").trim().to_owned(),
+        labels,
+    })
 }
 
 fn frontend(samples: &[f32]) -> OnlineFbank {
@@ -164,6 +205,39 @@ fn frontend(samples: &[f32]) -> OnlineFbank {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transcription_and_readback_use_distinct_model_controls() {
+        assert_eq!(
+            Mode::Transcription.metadata_keys(),
+            ("lang_auto", "with_itn")
+        );
+        assert_eq!(Mode::Readback.metadata_keys(), ("lang_zh", "without_itn"));
+    }
+
+    #[test]
+    fn ctc_keeps_punctuation_and_separates_control_labels() -> anyhow::Result<()> {
+        let tokens = [
+            "<blank>",
+            "<|zh|>",
+            "<|NEUTRAL|>",
+            "<|Speech|>",
+            "<|withitn|>",
+            "哈",
+            "！",
+        ]
+        .map(String::from);
+        let mut logits = Vec::new();
+        for id in [1, 2, 3, 4, 5, 5, 0, 5, 6] {
+            let mut row = vec![0.0; tokens.len()];
+            row[id] = 1.0;
+            logits.extend(row);
+        }
+        let result = decode(&tokens, &logits)?;
+        assert_eq!(result.text, "哈哈！");
+        assert_eq!(result.labels, tokens[1..5]);
+        Ok(())
+    }
+
     #[test]
     fn kaldi_frontend_matches_independent_fixed_numeric_golden() {
         // Generated with kaldi-native-fbank 1.22.3, not this Rust implementation.

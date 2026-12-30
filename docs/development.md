@@ -2,6 +2,13 @@
 
 独立推理检查运行 `cargo test -p talechime --no-default-features --features transcription,speaker-embedding --lib`。本机已有 Qwen 权重时，将 `TALECHIME_TEST_HUB` 指向 Hub 根目录并在命令末尾加 `cached_session_reuses_weights -- --ignored`，离线验证会话复用和缓存切换。
 
+SenseVoice 的免权重测试分两组。SDK 测试覆盖固定清单、空缓存、静音、非法采样和语言标签，后端测试覆盖转写与回读参数、CTC 解码和前端数值。真实语音识别质量与回读对照需另行验证。
+
+```sh
+cargo test --locked -p talechime --no-default-features --features transcription,asr --lib -- transcription::tests snapshot::tests
+cargo test --locked -p talechime-backends --no-default-features --features asr --lib asr::sensevoice::tests
+```
+
 任务开始前先查[知识库索引](knowledge/README.md)及相关规格；规划、决策、踩坑和规范提炼遵循 [AGENTS.md](../AGENTS.md#开发与知识积累工作流)。可复用结论在知识库持续维护，带日期、设备与版本的验收证据按 [records 规则](records/README.md)保存，当前开发约束仍由本文和所属领域指南负责。
 
 Rust 性能开发入口、Windows 资源准备命令、任务复用及 Mac 接续边界见
@@ -64,6 +71,8 @@ CLI 与 backends 使用同名开关，计算库只提供 `cuda` / `metal` 平台
 | --- | --- | --- |
 | 模型适配器 | `moss`、`qwen`、`voxcpm`、`omnivoice`、`cosyvoice3`、`indextts` | 启用对应模型；默认构建启用 `moss-nano-candle`；单独启用 `moss` 仅提供 Realtime Candle；IndexTTS 仅源码构建 |
 | 回读模型组 | `asr` | Qwen3-ASR 0.6B Candle CPU + SenseVoiceSmall INT8 ORT CPU；合成策略仍默认关闭 |
+| SDK 独立转写 | `transcription` | Qwen3-ASR，另启用 `asr` 可用 SenseVoiceSmall。仅加载选定模型 |
+| SDK [对白提取](dialogue.md) | `dialogue-isolation` | Bandit v2 Speech CPU，可独立启用，不依赖转写 |
 | Nano 默认实现 | `moss-nano-candle` | 启用原生 Nano 并将它选为 MOSS 默认模型 |
 | MOSS Realtime | `moss-candle` | 启用 `moss`；Realtime 生产入口仅开放 GPU |
 | Candle 加速 | `qwen-cuda` / `qwen-metal`、`voxcpm-cuda` / `voxcpm-metal`、`omnivoice-cuda` / `omnivoice-metal`、`cosyvoice3-cuda` / `cosyvoice3-metal`、`moss-candle-cuda` / `moss-candle-metal`、`moss-nano-candle-cuda` / `moss-nano-candle-metal` | 启用对应适配器及计算库加速；按目标平台门控 |

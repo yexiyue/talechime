@@ -26,6 +26,8 @@
 //! # }
 //! ```
 mod catalog;
+#[cfg(feature = "dialogue-isolation")]
+pub mod dialogue;
 mod engine;
 #[cfg(feature = "isolated")]
 pub mod isolated;
@@ -33,6 +35,8 @@ mod listening;
 mod model_preparation;
 #[cfg(feature = "playback")]
 mod player;
+#[cfg(any(feature = "dialogue-isolation", feature = "transcription"))]
+mod snapshot;
 mod voice_studio;
 
 #[cfg(feature = "speaker-embedding")]
@@ -57,6 +61,8 @@ pub use talechime_core::design::{
 pub use talechime_core::paths::VOICE_LIBRARY_DIR;
 #[cfg(feature = "transcription")]
 pub use transcription::QwenTranscriber;
+#[cfg(all(feature = "transcription", feature = "asr"))]
+pub use transcription::SenseVoiceTranscriber;
 pub type DesignerHandle = std::rc::Rc<dyn VoiceDesigner>;
 pub use engine::{Engine, EngineError, ModelOptions, PcmStream, run_local};
 pub use listening::{Listening, ListeningHandle, ListeningOptions, ListeningSession};
