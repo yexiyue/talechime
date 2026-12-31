@@ -256,8 +256,29 @@ impl Qwen3TTS {
         let cp_vb = candle_nn::VarBuilder::from_tensors(cp_weights, compute_dtype, device);
         let code_predictor = CodePredictor::new(cp_config, cp_vb)?;
 
-        // Decoder (always F32 — convolutional, no attention)
-        let decoder = Decoder12Hz::from_weights(decoder_weights, Default::default())?;
+        // Most F32 audio convolutions on a discrete NVIDIA Vulkan device
+        // already run on the host. Move only decoder weights once and keep
+        // incremental history there. The speech encoder stays on its device.
+        #[cfg(feature = "vulkan")]
+        let cpu_weights;
+        #[cfg(feature = "vulkan")]
+        let codec_weights = if device.as_vulkan_device().is_ok_and(|vk| {
+            vk.device_type() == "discrete"
+                && !vk.host_shared_memory()
+                && vk.name().starts_with("NVIDIA")
+        }) {
+            cpu_weights = decoder_weights
+                .iter()
+                .filter(|(name, _)| name.starts_with("decoder."))
+                .map(|(name, weight)| Ok((name.clone(), weight.to_device(&Device::Cpu)?)))
+                .collect::<candle_core::Result<HashMap<_, _>>>()?;
+            &cpu_weights
+        } else {
+            decoder_weights
+        };
+        #[cfg(not(feature = "vulkan"))]
+        let codec_weights = decoder_weights;
+        let decoder = Decoder12Hz::from_weights(codec_weights, Default::default())?;
 
         // Speaker encoder (always F32, only present in Base models)
         let se_config = parsed_config.and_then(|c| c.speaker_encoder_config.clone());

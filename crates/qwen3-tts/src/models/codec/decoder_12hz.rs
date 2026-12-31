@@ -455,6 +455,8 @@ impl Decoder12Hz {
     fn quantize(&self, codes: &Tensor) -> Result<Tensor> {
         #[cfg(feature = "profiling")]
         let _quantizer_span = tracing::info_span!("codec_quantizer").entered();
+        #[cfg(feature = "vulkan")]
+        let codes = &codes.to_device(self.first_codebook.device())?;
         let device = codes.device();
         let (batch_size, _num_quantizers, seq_len) = codes.dims3()?;
 
