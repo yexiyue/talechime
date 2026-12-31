@@ -10,6 +10,8 @@
 
 [RTX 5070 Qwen 解码与 CUDA 对照](../records/tts-core/rtx5070-vulkan-qwen-2026-12-31.md)记录 BF16 投影、KV 复用、声码器分层缓存和三模型长句的实时性边界。
 
+[RTX 5070 Vulkan 音频卷积与 Q8 重放](../records/tts-core/rtx5070-vulkan-audio-q8-2027-01-01.md)记录着色器寻址回归、两版正式构建、重放取舍、CUDA 差距与音频变化。
+
 [对白提取的对齐与内存](decisions/dialogue-isolation.md)记录 Bandit v2 分块、输出轴顺序和真实验证边界。
 
 
