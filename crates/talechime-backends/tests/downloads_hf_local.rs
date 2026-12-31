@@ -120,12 +120,19 @@ async fn direct_cache_download_reuses_valid_and_repairs_corrupt_content() {
     assert_eq!(again, path);
     assert_eq!(mock.calls(), 2);
     // Isolated cache only: corruption of the same size must be detected by hash.
+    // On Windows the snapshot is a separate copy. Damage both to force a refetch.
+    let blob = root
+        .path()
+        .join("hf-cache/models--example-team--example-model/blobs")
+        .join(resource().sha256);
     std::fs::write(&path, b"wrong-payload").unwrap();
+    std::fs::write(&blob, b"wrong-payload").unwrap();
     let repaired = client
         .ensure_resource(resource(), bridge(FILENAME, 13))
         .await
         .unwrap();
     assert_eq!(std::fs::read(repaired).unwrap(), payload);
+    assert_eq!(std::fs::read(blob).unwrap(), payload);
     assert!(mock.calls() > 2);
     assert!(!root.path().join("engine").exists());
 }

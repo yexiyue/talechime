@@ -880,9 +880,23 @@ mod tests {
             path.canonicalize().unwrap()
         );
         assert_eq!(mock.calls(), first_requests);
-        std::fs::write(&path, b"bad").unwrap();
+        // Model a copied snapshot even on Unix, where it usually links to the blob.
+        let cache = dir.path().join("hub/models--owner--model");
+        let snapshot = cache.join("snapshots").join(revision).join(filename);
+        let blob = cache.join("blobs").join(sha256);
+        std::fs::remove_file(&snapshot).unwrap();
+        std::fs::write(&snapshot, b"bad").unwrap();
+        let recovered = offline.ensure_resource(resource, bridge()).await.unwrap();
+        assert_eq!(std::fs::read(recovered).unwrap(), b"abc");
+        assert_eq!(std::fs::read(&snapshot).unwrap(), b"abc");
+        assert_eq!(mock.calls(), first_requests);
+
+        // Only losing both copies requires the server, regardless of link support.
+        std::fs::write(&snapshot, b"bad").unwrap();
+        std::fs::write(&blob, b"bad").unwrap();
         assert!(offline.ensure_resource(resource, bridge()).await.is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), b"bad");
+        assert_eq!(std::fs::read(&snapshot).unwrap(), b"bad");
+        assert_eq!(std::fs::read(&blob).unwrap(), b"bad");
         let repaired = client.ensure_resource(resource, bridge()).await.unwrap();
         assert_eq!(std::fs::read(repaired).unwrap(), b"abc");
         assert!(mock.calls() > first_requests);

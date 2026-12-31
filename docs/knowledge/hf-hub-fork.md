@@ -8,6 +8,10 @@
 
 在 macOS ARM64 上，注册表包的 `talechime-backends` 禁用默认特性后通过 51 项库测试和 17 项回环及并发测试，单独运行的公网测试 `live_platform_plan_uses_anonymous_route_and_reuses_snapshot` 自动选择 GitCode，下载并复用 87,922,568 字节快照。该结果仅覆盖 Nano 编码器。Clippy、文档和下载探针示例编译通过。
 
+### 快照副本和 blob 同时损坏的测试边界
+
+2026-12-31，[Windows 性能检查](https://github.com/yexiyue/talechime/actions/runs/52917233696) 暴露了不同缓存布局的差异。`hf-hub-multi 0.1.0` 在 Unix 发布相对符号链接，在 Windows 发布文件副本。仅覆盖快照时，Windows 仍可从通过摘要校验的 blob 离线重建快照。测试应先独立构造损坏的副本，确认无需网络就能恢复，再同时破坏快照和 blob，确认离线失败且联网重新下载。见[缓存恢复单测](../../crates/talechime-backends/src/downloads.rs)和[回环测试](../../crates/talechime-backends/tests/downloads_hf_local.rs)。
+
 ## 2026-12-31 权重自动选择与跨平台续传
 
 切换独立包前，开发版和宿主锁定 [578450c](https://github.com/yexiyue/hf-hub/commit/578450c65e185e6ba28216d02a7a4072ead993c7)。同日早期的 87048ee 记录保留为历史基线。见[规格](../../openspec/changes/route-pinned-platform-weights/design.md)和[映射](../../crates/talechime-backends/src/downloads/platforms.json)。17 份资源清单中，29 条路径满足原仓库、提交、文件名、字节数和 SHA-256 的精确匹配。魔搭 27、GitCode 24、魔乐 14 条有交集。更改清单时重新核对平台版本、LFS 对象和偏移 8 MiB 处的 64 KiB 样本摘要。归档成员不参加。
