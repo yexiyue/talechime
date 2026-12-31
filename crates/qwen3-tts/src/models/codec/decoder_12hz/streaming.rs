@@ -76,7 +76,14 @@ impl Decoder12Hz {
         let mut hidden = self.transform_incremental(hidden, state)?;
         hidden = self.project_features(&hidden)?;
         #[cfg(feature = "vulkan")]
-        if codes.device().is_vulkan() && hidden.device().is_cpu() {
+        if codes.device().is_vulkan()
+            && (hidden.device().is_cpu()
+                || hidden.device().as_vulkan_device().is_ok_and(|v| {
+                    v.native_kernels_enabled()
+                        && v.device_type() == "discrete"
+                        && v.name().starts_with("NVIDIA")
+                }))
+        {
             let pcm = self.vocode_stages(&hidden, &mut state.stage_inputs)?;
             ensure!(
                 pcm.dim(2)? == count * self.total_upsample(),
@@ -120,7 +127,7 @@ impl Decoder12Hz {
             .contiguous()?)
     }
 
-    // On the CPU decoder paired with Vulkan, cache inputs at their own
+    // On the NVIDIA Vulkan path, cache decoder inputs at their own
     // sample rate. Replaying ten whole frames through every upsampler
     // otherwise almost doubles the work for a ten-frame streaming chunk.
     #[cfg(feature = "vulkan")]

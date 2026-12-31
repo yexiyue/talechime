@@ -256,9 +256,8 @@ impl Qwen3TTS {
         let cp_vb = candle_nn::VarBuilder::from_tensors(cp_weights, compute_dtype, device);
         let code_predictor = CodePredictor::new(cp_config, cp_vb)?;
 
-        // Most F32 audio convolutions on a discrete NVIDIA Vulkan device
-        // already run on the host. Move only decoder weights once and keep
-        // incremental history there. The speech encoder stays on its device.
+        // Keep the F32 decoder on native Vulkan devices. Unsupported
+        // discrete NVIDIA paths retain the CPU decoder and its local history.
         #[cfg(feature = "vulkan")]
         let cpu_weights;
         #[cfg(feature = "vulkan")]
@@ -266,6 +265,8 @@ impl Qwen3TTS {
             vk.device_type() == "discrete"
                 && !vk.host_shared_memory()
                 && vk.name().starts_with("NVIDIA")
+                && (!vk.native_kernels_enabled()
+                    || std::env::var_os("QWEN_VULKAN_CPU_CODEC").is_some_and(|v| v == "1"))
         }) {
             cpu_weights = decoder_weights
                 .iter()
