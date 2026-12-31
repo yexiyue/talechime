@@ -2,6 +2,8 @@
 
 [三模型融合算子和 Vulkan](decisions/candle-vulkan.md)记录 2026-12-31 的设备选择、运行时缓存、固定来源与验证边界。
 
+[RTX 5070 Vulkan 正式构建复测](../records/tts-core/rtx5070-vulkan-release-2026-12-31.md)记录本地 Candle 候选的矩阵与卷积分派、三模型性能和音质边界。默认依赖未切换。
+
 [对白提取的对齐与内存](decisions/dialogue-isolation.md)记录 Bandit v2 分块、输出轴顺序和真实验证边界。
 
 
