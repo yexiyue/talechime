@@ -284,6 +284,12 @@ impl VoiceStudio {
             .engines()
             .await?
             .into_iter()
+            .map(|mut info| {
+                if options.device == Device::Auto {
+                    info.devices.retain(|device| *device != Device::Vulkan);
+                }
+                info
+            })
             .filter(|info| {
                 !automatic
                     || options.device == Device::Auto

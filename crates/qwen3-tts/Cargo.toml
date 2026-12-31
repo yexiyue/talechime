@@ -1,4 +1,6 @@
 [package]
+# Requires the workspace Candle fork. See docs/legal/candle/SOURCE.md.
+publish = false
 name = "talechime-qwen3-tts"
 version = "0.6.0"
 edition = "2024"
@@ -8,6 +10,7 @@ description = "Local Candle inference library for Qwen3-TTS"
 repository = "https://github.com/yexiyue/talechime"
 
 [features]
+vulkan = ["candle-nn/vulkan", "candle-transformers/vulkan"]
 default = []
 cuda = ["candle-transformers/cuda", "dep:cudarc"]
 metal = ["candle-nn/metal"]

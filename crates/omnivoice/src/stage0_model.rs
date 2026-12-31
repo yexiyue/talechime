@@ -1314,6 +1314,16 @@ fn predict_tokens_with_scoring_from_tensors(
         let confidence_scores = log_probs.max(candle_core::D::Minus1)?;
         return Ok((pred_tokens, confidence_scores.to_dtype(DType::F32)?));
     }
+    // Keep native U32 ids until position selection has consumed the scores.
+    // Converting to I64 here drains Vulkan before the confidence reduction.
+    #[cfg(feature = "vulkan")]
+    if log_probs.device().is_vulkan() && class_temperature == 0.0 {
+        if let Some(top) = candle_core::vulkan_backend::shaders::try_top1(&log_probs)? {
+            return Ok(top);
+        }
+        let ids = log_probs.argmax(candle_core::D::Minus1)?;
+        return Ok((ids, log_probs.max(candle_core::D::Minus1)?));
+    }
     let pred_tokens = if class_temperature > 0.0 {
         let filtered = filter_top_k(&log_probs, 0.1)?;
         gumbel_argmax(&filtered, class_temperature)?
@@ -1800,7 +1810,9 @@ fn apply_step_updates_device(
     )?;
     let top_indices = sorted_indices.i((0, 0..top_k))?;
     let flat_predicted = predicted_tokens.flatten_all()?;
-    let update_values = flat_predicted.gather(&top_indices, 0)?;
+    let update_values = flat_predicted
+        .gather(&top_indices, 0)?
+        .to_dtype(current_tokens.dtype())?;
     let flat_current = current_tokens.flatten_all()?;
     let updated = if current_tokens.device().is_metal() && current_tokens.dtype() == DType::I64 {
         let flat_current = flat_current.to_dtype(DType::U32)?;

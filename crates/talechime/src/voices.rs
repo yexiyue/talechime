@@ -31,7 +31,7 @@ pub enum VoiceCommand {
         /// Design engine id; see `engines`. Default: automatic policy.
         #[arg(long)]
         engine: Option<String>,
-        /// auto, cpu, metal or cuda; constrained by the chosen design engine.
+        /// auto, cpu, metal, cuda or vulkan; constrained by the chosen design engine.
         #[arg(long, value_parser = crate::parse_device)]
         device: Option<Device>,
         #[arg(long)]
@@ -245,6 +245,7 @@ fn devices(list: &[Device]) -> String {
             Device::Coreml => "coreml",
             Device::Metal => "metal",
             Device::Cuda => "cuda",
+            Device::Vulkan => "vulkan",
         })
         .collect::<Vec<_>>()
         .join(",")

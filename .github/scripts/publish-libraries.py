@@ -17,18 +17,13 @@ PACKAGES = (
     "talechime-text",
     "talechime-ort",
     "talechime-protocol",
-    # Cargo resolves dev-dependencies when packaging too (VoxCPM uses core).
+    # Fork-dependent libraries are source-only. See docs/legal/candle/SOURCE.md.
     "talechime-core",
     "moss-tts",
-    "qwen3-tts",
     "qwen3-asr",
-    "voxcpm",
-    "omnivoice",
     "cosyvoice3",
     "indextts",
     "kokoro",
-    "talechime-backends",
-    "talechime",
 )
 
 

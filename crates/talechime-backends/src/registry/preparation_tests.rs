@@ -11,7 +11,7 @@ fn capabilities() -> Capabilities {
         voices: vec!["voice".into()],
         default_voice: "voice".into(),
         voice_names: Default::default(),
-        compiled_devices: vec![Device::Cpu, Device::Cuda],
+        compiled_devices: vec![Device::Cpu, Device::Vulkan, Device::Cuda],
         native_streaming: true,
         cloning: false,
         style: false,
@@ -53,7 +53,7 @@ impl ModelAdapter for Adapter {
         Ok(capabilities())
     }
     fn compiled_devices(&self) -> Vec<Device> {
-        vec![Device::Cpu, Device::Cuda]
+        vec![Device::Cpu, Device::Vulkan, Device::Cuda]
     }
     fn available_devices(&self) -> Vec<Device> {
         self.compiled_devices()
@@ -151,6 +151,47 @@ fn cache(model: &ResolvedModel, device: Device) {
     )
     .unwrap();
 }
+#[tokio::test]
+async fn vulkan_is_explicit_even_with_a_cached_result() {
+    let root = tempfile::tempdir().unwrap();
+    let (model, trace) = model(root.path(), false);
+    let (tx, _rx) = mpsc::channel(16);
+    cache(&model, Device::Vulkan);
+    model
+        .prepare(
+            PrepareOptions {
+                device: Device::Vulkan,
+                calibrate: true,
+                recovery: true,
+                ..Default::default()
+            },
+            tx.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(*trace.loads.borrow(), [(Device::Vulkan, false)]);
+    trace.loads.borrow_mut().clear();
+    model
+        .prepare(
+            PrepareOptions {
+                device: Device::Auto,
+                calibrate: true,
+                ..Default::default()
+            },
+            tx,
+        )
+        .await
+        .unwrap();
+    assert_eq!(trace.loads.borrow()[0], (Device::Cpu, false));
+    assert!(
+        trace
+            .loads
+            .borrow()
+            .iter()
+            .all(|(device, _)| *device != Device::Vulkan)
+    );
+}
+
 #[tokio::test]
 async fn explicit_failure_never_falls_back_or_enables_recovery() {
     let root = tempfile::tempdir().unwrap();

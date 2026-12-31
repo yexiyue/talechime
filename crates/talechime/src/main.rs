@@ -88,7 +88,7 @@ struct Args {
     /// Speaking style supported by the selected model; an empty value clears it.
     #[arg(long)]
     style: Option<String>,
-    /// Synthesis device: auto, cpu, metal, cuda or coreml; availability is model-specific.
+    /// Synthesis device: auto, cpu, metal, cuda, vulkan or coreml; availability is model-specific.
     #[arg(long, value_parser = parse_device)]
     tts_device: Option<talechime_protocol::Device>,
     /// File to read. Interactive controls: space=pause/resume, s=stop, q=exit.
@@ -337,13 +337,21 @@ fn parse_device(value: &str) -> Result<talechime_protocol::Device, String> {
         "coreml" => Ok(talechime_protocol::Device::Coreml),
         "metal" => Ok(talechime_protocol::Device::Metal),
         "cuda" => Ok(talechime_protocol::Device::Cuda),
-        _ => Err("expected auto/cpu/coreml/cuda/metal".into()),
+        "vulkan" => Ok(talechime_protocol::Device::Vulkan),
+        _ => Err("expected auto/cpu/coreml/cuda/metal/vulkan".into()),
     }
 }
 
 #[cfg(test)]
 mod argument_tests {
     use super::*;
+    #[test]
+    fn explicit_vulkan_is_parsed_for_synthesis() {
+        let args =
+            Args::try_parse_from(["talechime", "--tts-device", "vulkan", "chapter.txt"]).unwrap();
+        assert_eq!(args.tts_device, Some(talechime_protocol::Device::Vulkan));
+    }
+
     #[test]
     fn removed_reference_strategy_flags_are_rejected() {
         for args in [

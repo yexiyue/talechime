@@ -1,4 +1,6 @@
 [package]
+# Requires the workspace Candle fork. See docs/legal/candle/SOURCE.md.
+publish = false
 name = "talechime-voxcpm"
 version = "0.4.0"
 edition = "2024"
@@ -8,6 +10,7 @@ description = "Native Candle VoxCPM2 inference from the production GGUF weights"
 repository = "https://github.com/yexiyue/talechime"
 
 [features]
+vulkan = ["candle-nn/vulkan"]
 default = []
 # Test-only codec replay. macOS now always enables Accelerate; retain the
 # historical accelerate-experiment feature for existing replay commands.

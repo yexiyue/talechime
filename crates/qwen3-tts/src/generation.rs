@@ -19,3 +19,5 @@ pub use tts::{
     SuppressionMask, apply_token_suppression, apply_token_suppression_with_mask,
     build_suppression_mask,
 };
+
+pub(crate) use sampling::sample_with_id;

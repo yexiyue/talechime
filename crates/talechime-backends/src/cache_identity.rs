@@ -2,6 +2,9 @@
 use std::path::Path;
 use talechime_protocol::Device;
 
+// Recompute performance choices and audio derived from a different execution graph.
+pub(crate) const CANDLE_RUNTIME: &str = "candle-0.11.1:9d8617ea";
+
 pub(crate) fn identity(
     implementation: &str,
     revision: &str,
@@ -13,6 +16,7 @@ pub(crate) fn identity(
         .unwrap_or_else(|_| directory.to_owned());
     serde_json::json!({
         "implementation": implementation,
+        "runtime": CANDLE_RUNTIME,
         "version": env!("CARGO_PKG_VERSION"),
         "revision": revision,
         "text_semantics_revision": crate::TEXT_SEMANTICS_REVISION,

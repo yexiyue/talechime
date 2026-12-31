@@ -47,7 +47,12 @@ impl Cache {
         let path = store.path(voice)?;
         let wav = path.join("reference.wav");
         let identity = Identity {
-            implementation: "voxcpm-candle-0.11.1-v1".into(),
+            // Encoded speech features also depend on the encoder kernels.
+            implementation: format!(
+                "voxcpm-{}-{:?}",
+                crate::cache_identity::CANDLE_RUNTIME,
+                device.location()
+            ),
             model: variant.id().into(),
             revision: variant.revision().into(),
             weights: hex::encode(Sha256::digest(variant.manifest().as_bytes())),

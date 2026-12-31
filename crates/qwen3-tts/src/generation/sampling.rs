@@ -139,6 +139,35 @@ pub fn sample(
     config: &GenerationConfig,
     ctx: &mut SamplingContext,
 ) -> Result<Tensor> {
+    let sampled = sample_on_host(logits, config, ctx)?;
+    return_to_device(&sampled, logits.device())
+}
+
+/// Single-stream synthesis needs the same ID on the host for EOS and penalties.
+pub(crate) fn sample_with_id(
+    logits: &Tensor,
+    config: &GenerationConfig,
+    ctx: &mut SamplingContext,
+) -> Result<(Tensor, u32)> {
+    let sampled = sample_on_host(logits, config, ctx)?;
+    let id = sampled.reshape(())?.to_scalar::<u32>()?;
+    Ok((return_to_device(&sampled, logits.device())?, id))
+}
+
+fn return_to_device(sampled: &Tensor, device: &candle_core::Device) -> Result<Tensor> {
+    if device.is_cpu() {
+        return Ok(sampled.clone());
+    }
+    #[cfg(feature = "profiling")]
+    let _return_span = tracing::info_span!("sampling_cpu_to_gpu_return").entered();
+    Ok(sampled.to_device(device)?)
+}
+
+fn sample_on_host(
+    logits: &Tensor,
+    config: &GenerationConfig,
+    ctx: &mut SamplingContext,
+) -> Result<Tensor> {
     #[cfg(feature = "profiling")]
     let _dtype_span = tracing::info_span!("sampling_dtype_conversion").entered();
     let logits = logits.to_dtype(DType::F32)?;
@@ -153,19 +182,13 @@ pub fn sample(
         let cpu_logits = logits.to_device(&candle_core::Device::Cpu)?;
         #[cfg(feature = "profiling")]
         drop(_transfer_span);
-        let sampled = sample_cpu(cpu_logits, config, ctx)?;
-        #[cfg(feature = "profiling")]
-        let _return_span = tracing::info_span!("sampling_cpu_to_gpu_return").entered();
-        let sampled = sampled.to_device(logits.device())?;
-        #[cfg(feature = "profiling")]
-        drop(_return_span);
-        return Ok(sampled);
+        return sample_cpu(cpu_logits, config, ctx);
     }
 
     sample_cpu(logits, config, ctx)
 }
 
-/// Shared CPU policy; device transfer belongs to `sample`.
+/// Shared CPU policy for batch and single-stream sampling.
 fn sample_cpu(
     logits: Tensor,
     config: &GenerationConfig,
@@ -374,6 +397,19 @@ pub fn apply_repetition_penalty_with_mask(
         return Ok(logits.clone());
     }
 
+    #[cfg(feature = "vulkan")]
+    if logits.device().is_vulkan() {
+        let scale = penalty as f32;
+        if let Some(scaled) = candle_core::vulkan_backend::shaders::try_masked_sign_scale(
+            logits,
+            penalty_mask,
+            1.0 / scale,
+            scale,
+        )? {
+            return Ok(scaled);
+        }
+    }
+
     // Where the mask is 1.0, apply the sign-dependent penalty; otherwise keep 1.0.
     let penalty_mask = penalty_mask.broadcast_as(logits.shape())?;
     let penalty_factor = repetition_penalty_factor(logits, penalty)?;
@@ -403,6 +439,26 @@ pub fn greedy_sample(logits: &Tensor) -> Result<Tensor> {
 mod tests {
     use super::*;
     use candle_core::Device;
+
+    #[test]
+    fn host_token_matches_device_token_and_preserves_seeding() -> Result<()> {
+        let logits = Tensor::new(&[[0.1f32, 0.4, -0.8, 0.2]], &Device::Cpu)?;
+        for temperature in [0.0, 0.7] {
+            let config = GenerationConfig {
+                temperature,
+                ..Default::default()
+            };
+            let mut reference = SamplingContext::new(Some(17));
+            let mut ctx = SamplingContext::new(Some(17));
+            for _ in 0..8 {
+                let expected = sample(&logits, &config, &mut reference)?;
+                let (token, id) = sample_with_id(&logits, &config, &mut ctx)?;
+                assert_eq!(token.to_vec1::<u32>()?, vec![id]);
+                assert_eq!(expected.to_vec1::<u32>()?, vec![id]);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn test_generation_config_default() {

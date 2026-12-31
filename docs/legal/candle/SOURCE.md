@@ -6,9 +6,9 @@
 | 来源 | 固定版本 | 许可 | 使用方式 |
 | --- | --- | --- | --- |
 | huggingface/candle | `59f8e903ca80a32ea7f8514b39748fc979e69e82`（上游 tag `0.11.1`，"Bump candle version to 0.11.1 (#4081)"） | Apache-2.0 OR MIT | 全工作区统一的 Candle 计算运行时 |
-| yexiyue/candle（fork） | 分支 `talechime-perf-0.11.1`，基线同上 | Apache-2.0 OR MIT（与上游一致，未改许可） | 承载可上游化的性能补丁 |
+| yexiyue/candle（fork） | 分支 `codex/vulkan-tts`，基线同上 | 既有上游代码维持双许可，移植的 Vulkan 部分采用 Apache-2.0 | GPU 推理、融合算子与 Vulkan 后端 |
 
-工作区固定 fork revision 为 `02188fcc002560363e4cd549eb734ac95790dff4`。
+工作区固定 fork revision 为 `9d8617ea724b4cb0d057433cdb1de20e757c53e6`。
 `candle-metal-kernels` 也必须 patch：否则平台探测使用 registry 包，而 fork 的
 core/nn 使用 git 子 crate，形成同版本双来源。CUDA kernels 与 candle-ug 已由
 fork 内部路径依赖解析到同一 revision，不另写重复 patch。
@@ -17,33 +17,22 @@ fork 内部路径依赖解析到同一 revision，不另写重复 patch。
 `crates/voxcpm` 分发（`LICENSE.candle-APACHE` / `LICENSE.candle-MIT`），
 以便 cargo-dist 的 `prepare-notices.py` 自动收集。
 
-## Fork 策略
+## 2026-12-31 · GPU 推理来源与发布边界
 
-- fork 保持上游目录结构与 crate 版本号 `0.11.1` 不变，因此工作区的
-  `=0.11.1` 依赖约束照常成立。
-- fork 内的补丁必须是**行为级、可上游**的改动：不新增/删除/改变公开 API。
-  原因：`cargo publish` 会剥离 `[patch]`，本仓库发布的 candle 消费库
-  （`voxcpm` / `indextts` / `cosyvoice3` / `moss-tts` / `qwen3-tts` /
-  `omnivoice` / `kokoro` / `talechime-backends`）在下游会解析 registry 版本；若代码
-  依赖 fork 独有 API，发布版本将无法编译。
-- 每个补丁在 fork 的 `FORK.md` 中登记：上游 issue/PR 链接、改动摘要。
-- 若将来确实需要新增 candle API（判据：图级 KV 预分配写入等无法用现有公开
-  API 表达的能力），则把受影响的库标记 `publish = false`，直到该补丁被上游
-  合并后恢复。
+Vulkan 代码来自 [Qntology 固定提交](https://github.com/Qntology/candle-rocm-vulkan/tree/70bb8747e3404e008b69a6dad8bfa931f2778d11)，保留 rexlunae 等原作者归属。
+随分发物保留 [NOTICE](NOTICE) 和 Apache-2.0 许可。CLI 和 GPU 引擎的许可收集脚本显式复制本目录，覆盖 Cargo 仅从子 crate 开始收集时遗漏的仓库根 NOTICE。
+[固定源码](https://github.com/yexiyue/candle/tree/9d8617ea724b4cb0d057433cdb1de20e757c53e6) 中的 FORK.md 和 VULKAN.md 记录补丁与适用范围。
 
-## 发布时移除 patch
+Cargo 打包会忽略工作区补丁，外层宿主也不会继承它。三个模型使用 fork 特有的
+`candle_nn::fused` 与 Vulkan API。按原有策略将 qwen3-tts、voxcpm、omnivoice
+及转发其特性的 talechime-backends、talechime 标为 `publish = false`，从
+[库发布列表](../../../.github/scripts/publish-libraries.py) 排除。保留 CLI 二进制的独立 dist 选择。
+2026-10-18 的 registry 干跑结论只适用于当时的行为级补丁。恢复库发布前需让
+registry 的依赖和特性可独立解析，并逐个验证打包后的 CPU、Metal、CUDA、Vulkan 构建。
 
-`cargo publish --dry-run --locked` 若因 patch 解析失败，发布流程在干净工作树
-中临时注释根 `Cargo.toml` 的 `[patch.crates-io]` 区块后重试，发布完成再恢复。
-该步骤只影响本地打包，不修改 `publish-libraries.py` 的逻辑。
+## 原有 Metal 行为补丁
 
-2026-10-18 实测：`cargo publish --dry-run --locked --allow-dirty -p voxcpm`
-在**保留** `[patch.crates-io]` 的情况下直接通过（打包时 patch 被忽略，依赖按
-registry 版本解析），因此该回退步骤目前未被触发，保留作为兜底。
-
-## fork 是否真的被用到
-
-工作区固定 rev `02188fcc002560363e4cd549eb734ac95790dff4` 相对上游包含四项行为补丁，登记在 fork 的 `FORK.md`。已移除停用的 dense conv1d 实验。下表数值为旧基线的历史测量，尚未在 0.11.1 上复测。
+此前固定的 rev `02188fcc002560363e4cd549eb734ac95790dff4` 相对上游包含四项行为补丁，登记在 fork 的 `FORK.md`。已移除停用的 dense conv1d 实验。下表数值为旧基线的历史测量，尚未在 0.11.1 上复测。
 
 | 补丁 | 位置 | 性质 | 实测 |
 | --- | --- | --- | --- |
@@ -55,10 +44,6 @@ registry 版本解析），因此该回退步骤目前未被触发，保留作�
 其中 skinny-M 补丁来自上游 #3313 引入的 `if m < 16 { return TILE_32_32_16_2_2 }` 守卫：
 `16 <= m <= 32` 时 `ceil(m/32) == ceil(m/64) == 1`，即用 32 行 tile 不增加 M-tile
 数量，却被送进 64 行 tile 多算 32–42 行 padding。修正为 `m <= 32`。
-
-因此轨道 B（`publish = false`）仍**未触发**：`voxcpm` 等 crate 继续以
-`publish = true` 发布，只是下游从 crates.io 安装时会解析 registry 版 Candle，
-拿不到这些补丁的性能收益，直到相应补丁被上游合并。
 
 宿主融合内核使用 Candle 0.11.1 的公开 custom-op / Metal API，与上述 fork 内部
 launcher 分开维护。详细实现登记见固定 revision 的 `FORK.md`；验证边界见

@@ -97,7 +97,7 @@ fn runtime_info() -> String {
             feature = "omnivoice",
             feature = "moss"
         ))]
-        "candle-0.11.1:local-v1".into(),
+        crate::cache_identity::CANDLE_RUNTIME.into(),
     ];
     versions.join(";")
 }

@@ -19,6 +19,38 @@ pub fn metal(index: usize) -> anyhow::Result<Device> {
     anyhow::bail!("Metal is not compiled for this platform (device {index})");
 }
 
+/// Open a hardware Vulkan device by ordinal. Software drivers are rejected.
+pub fn vulkan(index: usize) -> anyhow::Result<Device> {
+    #[cfg(feature = "vulkan")]
+    {
+        let device = Device::new_vulkan(index)?;
+        validate_device(&device)?;
+        Ok(device)
+    }
+    #[cfg(not(feature = "vulkan"))]
+    anyhow::bail!("Vulkan is not compiled for this platform (device {index})");
+}
+
+// Callers may supply a Candle device from another model in the same process.
+pub(crate) fn validate_device(device: &Device) -> anyhow::Result<()> {
+    match device {
+        Device::Cpu | Device::Cuda(_) | Device::Metal(_) => Ok(()),
+        #[cfg(feature = "vulkan")]
+        Device::Vulkan(gpu) => {
+            anyhow::ensure!(
+                !gpu.is_cpu_device(),
+                "Vulkan device {} ({}) is a software CPU implementation",
+                gpu.ordinal(),
+                gpu.name()
+            );
+            Ok(())
+        }
+        #[cfg(not(feature = "vulkan"))]
+        #[allow(unreachable_patterns)] // Candle features are unified across model crates.
+        _ => anyhow::bail!("device is not enabled for Qwen3-TTS"),
+    }
+}
+
 /// Opportunistic library-level selection; worker Auto uses measured calibration.
 pub fn auto_device() -> anyhow::Result<Device> {
     if let Ok(device) = cuda(0) {
@@ -38,8 +70,12 @@ pub fn parse_device(name: &str) -> anyhow::Result<Device> {
         "auto" => auto_device(),
         "cuda" => cuda(0),
         "metal" => metal(0),
+        "vulkan" => vulkan(0),
         name if name.starts_with("cuda:") => cuda(name[5..].parse()?),
-        _ => anyhow::bail!("unknown device '{name}'; expected auto, cpu, cuda, cuda:N or metal"),
+        name if name.starts_with("vulkan:") => vulkan(name[7..].parse()?),
+        _ => anyhow::bail!(
+            "unknown device '{name}'; expected auto, cpu, cuda, cuda:N, metal, vulkan or vulkan:N"
+        ),
     }
 }
 
@@ -49,14 +85,61 @@ pub fn device_info(device: &Device) -> String {
         Device::Cpu => "CPU".to_string(),
         Device::Cuda(_) => "CUDA".to_string(),
         Device::Metal(_) => "Metal".to_string(),
+        #[cfg(feature = "vulkan")]
+        Device::Vulkan(_) => "Vulkan".to_string(),
+        #[cfg(not(feature = "vulkan"))]
+        #[allow(unreachable_patterns)]
+        _ => "Unsupported".to_string(),
     }
 }
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn invalid_device_names_are_rejected() {
         assert!(super::parse_device("cudafoo").is_err());
         assert!(super::parse_device("cuda:invalid").is_err());
+        for name in [
+            "vulkanfoo",
+            "vulkan:",
+            "vulkan:-1",
+            "vulkan:1:2",
+            "vulkan:invalid",
+        ] {
+            assert!(super::parse_device(name).is_err(), "{name}");
+        }
+    }
+
+    #[cfg(not(feature = "vulkan"))]
+    #[test]
+    fn vulkan_names_preserve_the_requested_index_when_disabled() {
+        for (name, index) in [("Vulkan", 0), ("VULKAN:3", 3)] {
+            let error = super::parse_device(name).unwrap_err().to_string();
+            assert_eq!(error, super::vulkan(index).unwrap_err().to_string());
+            assert!(error.contains("not compiled"));
+        }
+    }
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    fn explicit_vulkan_requires_hardware_and_never_falls_back() -> anyhow::Result<()> {
+        assert!(super::parse_device(&format!("vulkan:{}", usize::MAX)).is_err());
+        let probe = super::Device::new_vulkan(0);
+        for name in ["Vulkan", "VULKAN:0"] {
+            let result = super::parse_device(name);
+            match &probe {
+                Ok(super::Device::Vulkan(gpu)) if gpu.is_cpu_device() => {
+                    assert!(result.unwrap_err().to_string().contains("software"));
+                }
+                Ok(super::Device::Vulkan(_)) => {
+                    let device = result?;
+                    assert_eq!(device.as_vulkan_device()?.ordinal(), 0);
+                    assert_eq!(super::device_info(&device), "Vulkan");
+                }
+                _ => assert!(result.is_err()),
+            }
+        }
+        Ok(())
     }
 
     #[test]

@@ -12,9 +12,11 @@ async fn run() -> anyhow::Result<()> {
         let features = [
             ("qwen", cfg!(feature = "qwen")),
             ("qwen-metal", cfg!(feature = "qwen-metal")),
+            ("qwen-vulkan", cfg!(feature = "qwen-vulkan")),
             ("qwen-cuda", cfg!(feature = "qwen-cuda")),
             ("voxcpm", cfg!(feature = "voxcpm")),
             ("voxcpm-metal", cfg!(feature = "voxcpm-metal")),
+            ("voxcpm-vulkan", cfg!(feature = "voxcpm-vulkan")),
             ("voxcpm-cuda", cfg!(feature = "voxcpm-cuda")),
             ("kokoro", cfg!(feature = "kokoro")),
             ("kokoro-metal", cfg!(feature = "kokoro-metal")),
@@ -27,6 +29,7 @@ async fn run() -> anyhow::Result<()> {
             ("indextts-cuda-cudnn", cfg!(feature = "indextts-cuda-cudnn")),
             ("omnivoice", cfg!(feature = "omnivoice")),
             ("omnivoice-metal", cfg!(feature = "omnivoice-metal")),
+            ("omnivoice-vulkan", cfg!(feature = "omnivoice-vulkan")),
             ("omnivoice-cuda", cfg!(feature = "omnivoice-cuda")),
             ("moss-nano-candle", cfg!(feature = "moss-nano-candle")),
             (
@@ -61,7 +64,7 @@ async fn run() -> anyhow::Result<()> {
     }
     anyhow::ensure!(
         args.len() >= 7,
-        "backend application-data-root output.wav cpu|cuda|metal text voice"
+        "backend application-data-root output.wav cpu|cuda|metal|vulkan text voice"
     );
     let directory = PathBuf::from(&args[2]);
     let text = if let Some(path) = args[5].strip_prefix('@') {
@@ -73,6 +76,7 @@ async fn run() -> anyhow::Result<()> {
         "cpu" => talechime_protocol::Device::Cpu,
         "cuda" => talechime_protocol::Device::Cuda,
         "metal" => talechime_protocol::Device::Metal,
+        "vulkan" => talechime_protocol::Device::Vulkan,
         _ => anyhow::bail!("invalid device"),
     };
     if matches!(

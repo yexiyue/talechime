@@ -1,7 +1,34 @@
 //! MiniCPM4 shared by the global, residual and local networks.
 use crate::attention::attention;
 use crate::weights::{Linear, Weights};
-use candle_core::{DType, Result, Tensor};
+use candle_core::{DType, Module, Result, Tensor, quantized::QMatMul};
+use candle_nn::fused::{RotaryTable, SwiGluProjection};
+
+enum FeedForward {
+    Packed(SwiGluProjection),
+    Separate(Linear, Linear),
+}
+impl FeedForward {
+    fn new(gate: Linear, up: Linear) -> Result<Self> {
+        // Select per pair: a GGUF can contain both Q8_0 and dense layers.
+        // Never dequantize a projection to make it eligible for packing.
+        if let (QMatMul::Tensor(g), QMatMul::Tensor(u)) = (&gate.mat, &up.mat)
+            && gate.bias.is_none()
+            && up.bias.is_none()
+            && !g.track_op()
+            && !u.track_op()
+        {
+            return Ok(Self::Packed(SwiGluProjection::new(g, u)?));
+        }
+        Ok(Self::Separate(gate, up))
+    }
+    fn forward(&self, x: &Tensor) -> Result<Tensor> {
+        match self {
+            Self::Packed(proj) => proj.forward(x),
+            Self::Separate(g, u) => g.forward(x)?.silu()? * u.forward(x)?,
+        }
+    }
+}
 
 struct Layer {
     norm: Tensor,
@@ -10,14 +37,13 @@ struct Layer {
     v: Linear,
     o: Linear,
     ffn_norm: Tensor,
-    gate: Linear,
-    up: Linear,
+    ffn: FeedForward,
     down: Linear,
 }
 pub(crate) struct Transformer {
     layers: Vec<Layer>,
     norm: Tensor,
-    rope: Option<Rope>,
+    rope: Option<RotaryTable>,
     causal: bool,
     eps: f64,
 }
@@ -39,31 +65,24 @@ impl Cache {
 fn norm(x: &Tensor, w: &Tensor, eps: f64) -> Result<Tensor> {
     candle_nn::ops::rms_norm(&x.contiguous()?, w, eps as f32)
 }
-struct Rope {
-    /// `cos` repeated as `[cos, cos]` so one multiply covers the rotated halves.
-    cos: Tensor,
-    /// `sin` split by the official signs as `[-sin, sin]`.
-    sin: Tensor,
+
+fn rotary_angles(factors: &Tensor) -> Result<Tensor> {
+    let freq: Vec<f32> = (0..64)
+        .map(|i| 10000f64.powf(-((2 * i) as f64) / 128.0) as f32)
+        .collect();
+    let f = Tensor::from_vec(freq, (1, 64), factors.device())?
+        .broadcast_div(&factors.to_dtype(DType::F32)?.reshape((1, 64))?)?;
+    let positions = Tensor::arange(0u32, 4096u32, factors.device())?
+        .to_dtype(DType::F32)?
+        .unsqueeze(1)?;
+    positions.matmul(&f)
 }
-impl Rope {
-    fn new(factors: &Tensor) -> Result<Self> {
-        let freq: Vec<f32> = (0..64)
-            .map(|i| 10000f64.powf(-((2 * i) as f64) / 128.0) as f32)
-            .collect();
-        let f = Tensor::from_vec(freq, (1, 64), factors.device())?
-            .broadcast_div(&factors.to_dtype(DType::F32)?.reshape((1, 64))?)?;
-        let positions = Tensor::arange(0u32, 4096u32, factors.device())?
-            .to_dtype(DType::F32)?
-            .unsqueeze(1)?;
-        let angles = positions.matmul(&f)?;
-        let cos = angles.cos()?;
-        let sin = angles.sin()?;
-        Ok(Self {
-            cos: Tensor::cat(&[&cos, &cos], 1)?,
-            sin: Tensor::cat(&[sin.neg()?, sin.clone()], 1)?,
-        })
-    }
+
+fn rotary_table(factors: &Tensor) -> Result<RotaryTable> {
+    let angles = rotary_angles(factors)?;
+    RotaryTable::new(&angles.cos()?, &angles.sin()?)
 }
+
 impl Transformer {
     pub fn load(
         w: &mut Weights,
@@ -83,15 +102,17 @@ impl Transformer {
                 v: w.linear(&format!("{p}.attn_v"), false)?,
                 o: w.linear(&format!("{p}.attn_output"), false)?,
                 ffn_norm: w.tensor(&format!("{p}.ffn_norm.weight"))?,
-                gate: w.linear(&format!("{p}.ffn_gate"), false)?,
-                up: w.linear(&format!("{p}.ffn_up"), false)?,
+                ffn: FeedForward::new(
+                    w.linear(&format!("{p}.ffn_gate"), false)?,
+                    w.linear(&format!("{p}.ffn_up"), false)?,
+                )?,
                 down: w.linear(&format!("{p}.ffn_down"), false)?,
             });
         }
         Ok(Self {
             layers,
             norm: w.tensor(norm_name)?,
-            rope: rope.as_ref().map(Rope::new).transpose()?,
+            rope: rope.as_ref().map(rotary_table).transpose()?,
             causal,
             eps: 1e-5,
         })
@@ -120,12 +141,7 @@ impl Transformer {
             let k = l.k.forward(&h)?.reshape((b, t, 2, 128))?.transpose(1, 2)?;
             let v = l.v.forward(&h)?.reshape((b, t, 2, 128))?.transpose(1, 2)?;
             let (q, k) = match &self.rope {
-                Some(rope) => {
-                    // One rotation for the stacked heads: same per-element arithmetic
-                    // as rotating q and k separately, in fewer kernel launches.
-                    let rotated = rotate(&Tensor::cat(&[&q, &k], 1)?, offset, rope)?;
-                    (rotated.narrow(1, 0, 16)?, rotated.narrow(1, 16, 2)?)
-                }
+                Some(rope) => rope.apply_qk_f32(&q, &k, offset)?,
                 None => (q, k),
             };
             let (k, v) = if let Some(c) = cache.as_mut() {
@@ -145,9 +161,7 @@ impl Transformer {
                 .reshape((b, t, 2048))?;
             x = (x + l.o.forward(&attended)?)?;
             let h = norm(&x, &l.ffn_norm, self.eps)?;
-            x = (x + l
-                .down
-                .forward(&(l.gate.forward(&h)?.silu()? * l.up.forward(&h)?)?)?)?;
+            x = (x + l.down.forward(&l.ffn.forward(&h)?)?)?;
         }
         if let Some(c) = cache {
             c.position += t;
@@ -156,82 +170,103 @@ impl Transformer {
     }
 }
 
-fn rotate(x: &Tensor, offset: usize, rope: &Rope) -> Result<Tensor> {
-    let (_, _, t, d) = x.dims4()?;
-    let cos = rope.cos.narrow(0, offset, t)?.unsqueeze(0)?.unsqueeze(0)?;
-    let sin = rope.sin.narrow(0, offset, t)?.unsqueeze(0)?.unsqueeze(0)?;
-    let f = x.to_dtype(DType::F32)?;
-    let first = f.narrow(3, 0, d / 2)?;
-    let second = f.narrow(3, d / 2, d / 2)?;
-    // `f` already holds both halves, so the official `x * cos + rotate_half(x) * sin`
-    // reduces to one multiply-add pair over the doubled tables.
-    let swapped = Tensor::cat(&[&second, &first], 3)?;
-    (f.broadcast_mul(&cos)? + swapped.broadcast_mul(&sin)?)?.to_dtype(x.dtype())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use candle_core::Device;
+    use candle_core::{
+        Device,
+        quantized::{GgmlDType, QTensor},
+    };
 
-    /// The fused rotation must reproduce `x*cos + rotate_half(x)*sin` bit for bit.
     #[test]
-    fn fused_rotation_matches_per_head_formula() -> Result<()> {
-        let device = Device::Cpu;
-        let rope = Rope::new(&Tensor::from_vec(
-            (0..64).map(|i| 1.0 + i as f32 * 0.05).collect::<Vec<_>>(),
-            64,
-            &device,
-        )?)?;
-        for dtype in [DType::F32, DType::F16] {
-            let values: Vec<f32> = (0..18 * 3 * 128)
-                .map(|i| ((i % 37) as f32 - 18.0) / 7.0)
-                .collect();
-            let x = Tensor::from_vec(values.clone(), (1, 18, 3, 128), &device)?.to_dtype(dtype)?;
-            let fused = rotate(&x, 5, &rope)?;
-            for (head, expected) in [
-                (0usize, rotate_head_by_hand(&x.narrow(1, 0, 1)?, 5, &rope)?),
-                (16, rotate_head_by_hand(&x.narrow(1, 16, 1)?, 5, &rope)?),
-            ] {
-                let actual = fused.narrow(1, head, 1)?;
-                assert_eq!(
-                    actual
-                        .to_dtype(DType::F32)?
-                        .flatten_all()?
-                        .to_vec1::<f32>()?,
-                    expected
-                        .to_dtype(DType::F32)?
-                        .flatten_all()?
-                        .to_vec1::<f32>()?,
-                    "dtype {dtype:?} head {head}"
-                );
+    fn swiglu_preserves_quantized_mixed_and_biased_projections() -> Result<()> {
+        // One nonzero entry per row, with an exactly representable Q8 scale.
+        // The independent scalar oracle applies both biases before SiLU * up.
+        let peak = 127.0f32 / 128.0;
+        let input = Tensor::from_vec(
+            [peak, -peak].into_iter().flat_map(|v| [v; 64]).collect(),
+            (1, 2, 64),
+            &Device::Cpu,
+        )?;
+        let linear = |sign: f32, quantized: bool, bias: Option<f32>| -> Result<Linear> {
+            let mut values = vec![0f32; 2 * 64];
+            values[0] = sign * peak;
+            values[127] = -sign * peak;
+            let w = Tensor::from_vec(values, (2, 64), &Device::Cpu)?;
+            let mat = if quantized {
+                QMatMul::QTensor(QTensor::quantize(&w, GgmlDType::Q8_0)?.into())
+            } else {
+                QMatMul::Tensor(w)
+            };
+            let bias = bias
+                .map(|v| Tensor::new(&[v, v], &Device::Cpu))
+                .transpose()?;
+            Ok(Linear { mat, bias })
+        };
+        for (q_gate, q_up, gate_bias, up_bias) in [
+            (false, false, None, None),
+            (true, true, None, None),
+            (true, false, None, None),
+            (false, true, None, None),
+            (false, false, Some(0.5), None),
+            (false, false, None, Some(-0.25)),
+        ] {
+            let ffn =
+                FeedForward::new(linear(1., q_gate, gate_bias)?, linear(-1., q_up, up_bias)?)?;
+            assert_eq!(
+                matches!(ffn, FeedForward::Packed(_)),
+                !q_gate && !q_up && gate_bias.is_none() && up_bias.is_none()
+            );
+            let output = ffn.forward(&input)?;
+            assert_eq!(output.dims(), [1, 2, 2]);
+            let values = output.flatten_all()?.to_vec1::<f32>()?;
+            for (actual, sign) in values.into_iter().zip([1., -1., -1., 1.]) {
+                let dot = sign * peak * peak;
+                let gate = dot + gate_bias.unwrap_or_default();
+                let up = -dot + up_bias.unwrap_or_default();
+                let expected = gate / (1. + (-gate).exp()) * up;
+                assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
             }
         }
         Ok(())
     }
 
-    fn rotate_head_by_hand(x: &Tensor, offset: usize, rope: &Rope) -> Result<Tensor> {
-        let (_, _, t, d) = x.dims4()?;
-        let cos = rope
-            .cos
-            .narrow(0, offset, t)?
-            .narrow(1, 0, d / 2)?
-            .unsqueeze(0)?
-            .unsqueeze(0)?;
-        // The stored table keeps the official sign split, so recover `sin` for the
-        // first half before applying the unfused formula.
-        let sin = rope
-            .sin
-            .narrow(0, offset, t)?
-            .narrow(1, 0, d / 2)?
-            .neg()?
-            .unsqueeze(0)?
-            .unsqueeze(0)?;
-        let f = x.to_dtype(DType::F32)?;
-        let first = f.narrow(3, 0, d / 2)?;
-        let second = f.narrow(3, d / 2, d / 2)?;
-        let left = (first.broadcast_mul(&cos)? - second.broadcast_mul(&sin)?)?;
-        let right = (second.broadcast_mul(&cos)? + first.broadcast_mul(&sin)?)?;
-        Tensor::cat(&[left, right], 3)?.to_dtype(x.dtype())
+    #[test]
+    fn joint_rotation_matches_split_half_formula_at_cache_offset() -> Result<()> {
+        let factors: Vec<f32> = (0..64).map(|i| 1.0 + i as f32 * 0.05).collect();
+        let factors = Tensor::from_slice(&factors, 64, &Device::Cpu)?;
+        let table = rotary_table(&factors)?;
+        let offset = 5;
+        // Reuse the CPU trigonometric implementation (Accelerate or scalar)
+        // so the comparison isolates rotation, head placement and rounding.
+        let angles = rotary_angles(&factors)?;
+        let cos = angles.cos()?.narrow(0, offset, 3)?;
+        let sin = angles.sin()?.narrow(0, offset, 3)?;
+        for dtype in [DType::F32, DType::F16, DType::BF16] {
+            let projection = |heads: usize, seed: usize| {
+                let values = (0..3 * heads * 128)
+                    .map(|i| (((i + seed) % 37) as f32 - 18.0) / 7.0)
+                    .collect();
+                Tensor::from_vec(values, (1, 3, heads, 128), &Device::Cpu)?
+                    .to_dtype(dtype)?
+                    .transpose(1, 2)
+            };
+            let q = projection(16, 0)?;
+            let k = projection(2, 13)?;
+            let (rq, rk) = table.apply_qk_f32(&q, &k, offset)?;
+            for (input, rotated) in [(q, rq), (k, rk)] {
+                assert_eq!(rotated.dims(), input.dims());
+                assert_eq!(rotated.dtype(), dtype);
+                let f = input.to_dtype(DType::F32)?;
+                let a = f.narrow(3, 0, 64)?;
+                let b = f.narrow(3, 64, 64)?;
+                let left = (a.broadcast_mul(&cos)? - b.broadcast_mul(&sin)?)?;
+                let right = (b.broadcast_mul(&cos)? + a.broadcast_mul(&sin)?)?;
+                let expected = Tensor::cat(&[left, right], 3)?.to_dtype(dtype)?;
+                let values = |x: Tensor| x.to_dtype(DType::F32)?.flatten_all()?.to_vec1::<f32>();
+                assert_eq!(values(rotated)?, values(expected)?, "dtype {dtype:?}");
+            }
+        }
+        Ok(())
     }
 }

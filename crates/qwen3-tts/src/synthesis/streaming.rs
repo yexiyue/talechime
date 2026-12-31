@@ -199,8 +199,8 @@ impl<'a> StreamingSession<'a> {
             0,
             Some(&suppression_mask),
         )?;
-        let first_token = generation::sample(&logits_2d, &config, &mut sampling_ctx)?;
-        let first_token_id: u32 = first_token.flatten_all()?.to_vec1::<u32>()?[0];
+        let (first_token, first_token_id) =
+            generation::sample_with_id(&logits_2d, &config, &mut sampling_ctx)?;
         Qwen3TTS::update_penalty_mask(&mut penalty_mask, first_token_id, vocab_size)?;
 
         let done = config.eos_token_id == Some(first_token_id);
@@ -290,8 +290,9 @@ impl<'a> StreamingSession<'a> {
             #[cfg(feature = "profiling")]
             let _cp_span =
                 tracing::info_span!("code_predictor", frame = self.frames_generated).entered();
-            let acoustic_codes_tensor =
-                self.cp_codes.generate(&self.last_hidden, &semantic_embed)?;
+            let (acoustic_codes_tensor, summed) = self
+                .cp_codes
+                .generate_with_sum(&self.last_hidden, &semantic_embed)?;
             #[cfg(feature = "profiling")]
             drop(_cp_span);
 
@@ -317,12 +318,6 @@ impl<'a> StreamingSession<'a> {
                         .to_vec1::<i64>()?,
                 );
             }
-
-            // Build residual VQ sum + trailing text for next step
-            let summed = self
-                .model
-                .code_predictor
-                .get_codec_embeddings_sum_from_tensor(&semantic_embed, &acoustic_codes_tensor)?;
 
             let text_addition = if frame_idx < self.trailing_text_len {
                 self.trailing_text_hidden
@@ -355,9 +350,8 @@ impl<'a> StreamingSession<'a> {
                 self.token_count,
                 Some(&self.suppression_mask),
             )?;
-            let next_token_tensor =
-                generation::sample(&logits_2d, &self.config, &mut self.sampling_ctx)?;
-            let next_token_id: u32 = next_token_tensor.flatten_all()?.to_vec1::<u32>()?[0];
+            let (next_token_tensor, next_token_id) =
+                generation::sample_with_id(&logits_2d, &self.config, &mut self.sampling_ctx)?;
             Qwen3TTS::update_penalty_mask(
                 &mut self.penalty_mask,
                 next_token_id,

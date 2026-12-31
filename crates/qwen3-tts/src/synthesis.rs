@@ -92,13 +92,14 @@ pub struct Qwen3TTS {
     model_type: Option<ModelType>,
     /// Device to run inference on
     device: Device,
-    /// Compute dtype for talker + code predictor (BF16 on CUDA/Metal, F32 on CPU)
+    /// Compute dtype for talker + code predictor (BF16 on GPU, F32 on CPU)
     compute_dtype: DType,
 }
 
 impl Qwen3TTS {
     /// Load a model from explicit files without directory assembly or network access.
     pub fn from_files(files: &ModelFiles, device: Device) -> Result<Self> {
+        crate::device::validate_device(&device)?;
         let config = ParsedModelConfig::from_file(&files.config)?;
         let tokenizer = tokenizer::TextTokenizer::from_vocab_merge_files(
             &files.vocab,
@@ -130,6 +131,7 @@ impl Qwen3TTS {
         tokenizer_id: Option<&str>,
         device: Device,
     ) -> Result<Self> {
+        crate::device::validate_device(&device)?;
         tracing::info!("Loading Qwen3-TTS from: {}", model_id);
         tracing::info!("Compute dtype: {:?}", compute_dtype_for_device(&device));
 
@@ -206,6 +208,7 @@ impl Qwen3TTS {
         text_tokenizer: tokenizer::TextTokenizer,
         device: &Device,
     ) -> Result<Self> {
+        crate::device::validate_device(device)?;
         Self::build_from_components(model_weights, decoder_weights, text_tokenizer, None, device)
     }
 
@@ -476,10 +479,9 @@ impl Qwen3TTS {
             0,
             Some(&suppression_mask),
         )?;
-        let mut semantic_token_tensor = generation::sample(&logits_2d, gen_config, sampling_ctx)?;
-        tracing::trace!(target: "gpu_sync", "to_vec1 in generate_codes first token");
-        let mut semantic_token: u32 = semantic_token_tensor.flatten_all()?.to_vec1::<u32>()?[0];
-        // Update penalty mask with this token (O(1) CPU work)
+        let (mut semantic_token_tensor, mut semantic_token) =
+            generation::sample_with_id(&logits_2d, gen_config, sampling_ctx)?;
+        // Update the mask for the next frame.
         Self::update_penalty_mask(&mut penalty_mask, semantic_token, vocab_size)?;
 
         // Accumulate frames as GPU tensors: Vec of [16] U32 tensors
@@ -504,7 +506,8 @@ impl Qwen3TTS {
             #[cfg(feature = "profiling")]
             let _cp_span = tracing::info_span!("code_predictor", frame = frame_idx).entered();
 
-            let acoustic_codes_tensor = cp_codes.generate(&last_hidden, &semantic_embed)?;
+            let (acoustic_codes_tensor, summed) =
+                cp_codes.generate_with_sum(&last_hidden, &semantic_embed)?;
 
             #[cfg(feature = "profiling")]
             drop(_cp_span);
@@ -515,11 +518,6 @@ impl Qwen3TTS {
                 0,
             )?;
             gpu_frames.push(frame_tensor);
-
-            // Use GPU tensor directly for embedding lookup (avoids 15 CPU→GPU transfers)
-            let summed = self
-                .code_predictor
-                .get_codec_embeddings_sum_from_tensor(&semantic_embed, &acoustic_codes_tensor)?;
 
             let text_addition = if frame_idx < trailing_text_len {
                 trailing_text_hidden.i((.., frame_idx..frame_idx + 1, ..))?
@@ -551,9 +549,8 @@ impl Qwen3TTS {
                 token_count,
                 Some(&suppression_mask),
             )?;
-            semantic_token_tensor = generation::sample(&logits_2d, gen_config, sampling_ctx)?;
-            tracing::trace!(target: "gpu_sync", "to_vec1 in generate_codes sampling");
-            semantic_token = semantic_token_tensor.flatten_all()?.to_vec1::<u32>()?[0];
+            (semantic_token_tensor, semantic_token) =
+                generation::sample_with_id(&logits_2d, gen_config, sampling_ctx)?;
             Self::update_penalty_mask(&mut penalty_mask, semantic_token, vocab_size)?;
         }
 
@@ -563,8 +560,7 @@ impl Qwen3TTS {
 
     /// Update the GPU-side penalty mask for a single token ID.
     ///
-    /// Sets `penalty_mask[0, token_id] = 1.0` using slice_assign with a
-    /// pre-built scalar. This is O(1) CPU work (no GPU→CPU transfer).
+    /// Set one entry to 1.0 after sampling has consumed the previous mask.
     fn update_penalty_mask(
         penalty_mask: &mut Tensor,
         token_id: u32,
@@ -573,6 +569,12 @@ impl Qwen3TTS {
         let idx = token_id as usize;
         if idx < vocab_size {
             let one = Tensor::ones((1, 1), DType::F32, penalty_mask.device())?;
+            // This mask is private to a single generation.
+            #[cfg(feature = "vulkan")]
+            if penalty_mask.device().is_vulkan() {
+                penalty_mask.slice_set(&one, 1, idx)?;
+                return Ok(());
+            }
             *penalty_mask = penalty_mask.slice_assign(&[0..1, idx..idx + 1], &one)?;
         }
         Ok(())
@@ -1389,31 +1391,20 @@ pub fn codes_to_tensor(codes: &[Vec<u32>], device: &Device) -> Result<Tensor> {
 
 /// Return the recommended compute dtype for the given device.
 ///
-/// Returns `BF16` for CUDA/Metal (lower memory, faster attention) and `F32` for CPU.
+/// Returns `BF16` for GPU inference and `F32` for CPU.
 pub fn compute_dtype_for_device(device: &Device) -> DType {
-    if device.is_cuda() || device.is_metal() {
-        DType::BF16
-    } else {
+    if device.is_cpu() {
         DType::F32
+    } else {
+        DType::BF16
     }
 }
 
 /// Force the GPU to complete all pending work before returning.
 ///
-/// On CUDA/Metal, GPU operations are asynchronous — `Instant::now()` would
-/// measure submission time, not completion time. This helper forces a sync
-/// by creating a tiny tensor and reading it back to the CPU.
-///
 /// On CPU this is a no-op.
 pub fn sync_device(device: &Device) -> Result<()> {
-    match device {
-        Device::Cpu => Ok(()),
-        _ => {
-            // Force a GPU→CPU sync by reading a scalar back
-            let _: Vec<f32> = Tensor::zeros(1, DType::F32, device)?.to_vec1()?;
-            Ok(())
-        }
-    }
+    Ok(device.synchronize()?)
 }
 
 /// The codec end-of-sequence token ID (2150).
@@ -1463,7 +1454,13 @@ mod tests {
             let expected = predictor
                 .generate_acoustic_codes(&hidden, &semantic, &mut eager)?
                 .to_vec1::<u32>()?;
-            let actual = replayed.generate(&hidden, &semantic)?.to_vec1::<u32>()?;
+            let (codes, sum) = replayed.generate_with_sum(&hidden, &semantic)?;
+            let actual = codes.to_vec1::<u32>()?;
+            let expected_sum = predictor.get_codec_embeddings_sum_from_tensor(&semantic, &codes)?;
+            assert_eq!(
+                sum.to_dtype(DType::F32)?.to_vec3::<f32>()?,
+                expected_sum.to_dtype(DType::F32)?.to_vec3::<f32>()?
+            );
             assert_eq!(actual, expected, "codes differ for seed {seed}");
             if seed == 0 {
                 first = Some(expected);

@@ -1,0 +1,29 @@
+TaleChime Candle fork — experimental Vulkan support
+
+Candle
+https://github.com/huggingface/candle
+Copyright Hugging Face, Inc. and the candle contributors.
+Original Candle code is available under MIT OR Apache-2.0. This fork
+uses the Apache-2.0 option when combining it with the Vulkan additions.
+
+candle-rocm-vulkan
+Copyright 2026 Qntology
+https://github.com/Qntology/candle-rocm-vulkan/tree/70bb8747e3404e008b69a6dad8bfa931f2778d11
+Licensed under the Apache License, Version 2.0 (see LICENSE-APACHE).
+
+Vulkan and OpenCL backends for candle-core / candle-nn
+https://github.com/rexlunae/candle-core
+https://github.com/rexlunae/candle-nn
+Copyright the respective authors.
+Licensed under the Apache License 2.0 (see LICENSE-APACHE).
+
+Qntology's modifications include the integration with Candle 0.11,
+GPU-resident Q8_0 weights and Q8 GEMV/GEMM kernels for Vulkan,
+Vulkan device and queue selection, and related fixes.
+
+This fork adapted the Vulkan backend, quantized operations, neural network
+operations and tests for Candle 0.11.1. Local changes include host snapshot
+handling, loader and cache policy, device checks and new grouped conv1d
+and conv_transpose1d kernels. No OpenCL or ROCm backend is included.
+The adapted Vulkan material is distributed under Apache-2.0. See
+LICENSE-APACHE for the full license and LICENSE-MIT for original Candle.

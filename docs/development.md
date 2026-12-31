@@ -26,7 +26,7 @@ RTX 5070 的 CUDA，与 MacBook Pro M4 Pro 的 Metal / CPU Accelerate 分别实�
 性能报告在结果表旁注明设备和执行路径，不把 Accelerate feature 启用当作逐算子 AMX 验证；
 各后端固定参考策略与上游依据见[固定参考合成](reference-synthesis.md)。
 Candle core/nn/transformers/metal-kernels 的 fork 来源统一在根 `[patch.crates-io]`，
-CUDA/Metal feature 由各模型 manifest 直接启用，Metal 探测保留在 backends 内部；详见
+CUDA、Metal、Vulkan feature 由各模型 manifest 直接启用，Metal 探测保留在 backends 内部；详见
 [来源与发布策略](legal/candle/SOURCE.md)。组合启用模型时须检查 feature 合并后的依赖与测试。
 
 ```bash
@@ -75,6 +75,7 @@ CLI 与 backends 使用同名开关，计算库只提供 `cuda` / `metal` 平台
 | SDK [对白提取](dialogue.md) | `dialogue-isolation` | Bandit v2 Speech CPU，可独立启用，不依赖转写 |
 | Nano 默认实现 | `moss-nano-candle` | 启用原生 Nano 并将它选为 MOSS 默认模型 |
 | MOSS Realtime | `moss-candle` | 启用 `moss`；Realtime 生产入口仅开放 GPU |
+| Vulkan 硬件推理 | `qwen-vulkan`、`voxcpm-vulkan`、`omnivoice-vulkan` | 本地显式选择，VoxCPM2 仅 Q8；[组合测试和驱动检测](knowledge/decisions/candle-vulkan.md) |
 | Candle 加速 | `qwen-cuda` / `qwen-metal`、`voxcpm-cuda` / `voxcpm-metal`、`omnivoice-cuda` / `omnivoice-metal`、`cosyvoice3-cuda` / `cosyvoice3-metal`、`moss-candle-cuda` / `moss-candle-metal`、`moss-nano-candle-cuda` / `moss-nano-candle-metal` | 启用对应适配器及计算库加速；按目标平台门控 |
 | IndexTTS 加速 | `indextts-metal`、`indextts-cuda-cudnn` | 启用 IndexTTS 及对应设备；CUDA 使用 cuDNN 卷积，需要原生工具链 |
 | Candle cuDNN 卷积 | `indextts-cuda-cudnn` | indextts 的 cuda 变体：卷积走 cuDNN，绕开 candle unfold 回退对跨步布局的限制（普通 `cuda` 行为不变） |
@@ -99,6 +100,8 @@ MOSS Candle 的共用 codec 在注意力完成后才裁剪 K/V，避免提前丢
 流式边界、真实 codec 回放和未验收范围见[流式边界审查](records/tts-core/streaming-boundary-audit-2026-10-25.md)。
 
 ## Rust 库发布
+
+当前依赖 fork 独有 API 的三个模型及其上层 backends、facade 已暂停 crates.io 发布。CLI 保留独立发行配置。详见[来源与恢复条件](legal/candle/SOURCE.md)。
 
 `talechime-libs-v*` 标签触发独立库发布流程，不触发应用安装包构建。流程先完成 CPU
 模型组合的测试、Clippy、格式、rustdoc 和纯库检查，再按依赖顺序执行 `cargo publish`。

@@ -135,6 +135,8 @@ pub fn compiled_devices() -> Vec<Device> {
         Device::Cuda,
         #[cfg(all(feature = "qwen-metal", target_os = "macos"))]
         Device::Metal,
+        #[cfg(feature = "qwen-vulkan")]
+        Device::Vulkan,
     ]
 }
 pub fn available_devices() -> Vec<Device> {

@@ -67,6 +67,7 @@ fn apply_rope_rotation(x: &Tensor, cos: &Tensor, sin: &Tensor) -> Result<Tensor>
 
 /// Rotary position embedding (standard RoPE)
 pub struct RotaryEmbedding {
+    table: candle_nn::fused::RotaryTable,
     cos: Tensor,
     sin: Tensor,
 }
@@ -86,10 +87,20 @@ impl RotaryEmbedding {
         let cos = freqs.cos()?;
         let sin = freqs.sin()?;
 
-        Ok(Self { cos, sin })
+        Ok(Self {
+            table: candle_nn::fused::RotaryTable::new(&cos, &sin)?,
+            cos,
+            sin,
+        })
     }
 
     pub fn apply(&self, q: &Tensor, k: &Tensor, offset: usize) -> Result<(Tensor, Tensor)> {
+        if !q.device().is_cpu() {
+            return Ok((
+                self.table.apply(&q.contiguous()?, offset)?,
+                self.table.apply(&k.contiguous()?, offset)?,
+            ));
+        }
         let seq_len = q.dim(2)?;
         let cos = self.cos.i(offset..offset + seq_len)?;
         let sin = self.sin.i(offset..offset + seq_len)?;
@@ -104,8 +115,7 @@ impl RotaryEmbedding {
 /// Multimodal Rotary Embedding (MRoPE) for 3D positions (temporal, height, width)
 ///
 /// Uses interleaved layout matching Qwen3-TTS's rope_scaling configuration.
-/// For TTS, all 3 position dimensions use the same value, but the interleaving
-/// still affects how frequencies are distributed across the head dimension.
+/// For TTS the three axes share positions, so interleaving leaves frequencies unchanged.
 pub struct MRoPE {
     inv_freq: Tensor,
     device: Device,
@@ -141,8 +151,7 @@ impl MRoPE {
 
     /// Apply MRoPE to query and key tensors
     ///
-    /// For TTS, all 3 position dimensions (T, H, W) use the same position value,
-    /// but the interleaving still changes how frequencies are distributed.
+    /// All three dimensions (T, H, W) use the same position value for TTS.
     ///
     /// Arguments:
     /// - q, k: [batch, heads, seq_len, head_dim]
@@ -197,11 +206,18 @@ impl RoPEType {
     }
 }
 
+// The predictor can omit its causal mask only when attention uses this kernel.
+#[cfg(feature = "vulkan")]
+pub(super) fn use_vulkan_sdpa(device: &Device, keys: usize, width: usize) -> bool {
+    matches!(device, Device::Vulkan(gpu) if gpu.native_kernels_enabled())
+        && (1..=256).contains(&keys)
+        && (1..=128).contains(&width)
+        && width.is_multiple_of(2)
+}
+
 /// Multi-head attention with grouped-query attention and QK normalization
 pub struct Attention {
-    q_proj: Linear,
-    k_proj: Linear,
-    v_proj: Linear,
+    qkv: Linear,
     o_proj: Linear,
     q_norm: RmsNorm,
     k_norm: RmsNorm,
@@ -228,9 +244,10 @@ impl Attention {
         let k_norm = rms_norm(head_dim, config.rms_norm_eps, vb.pp("k_norm"))?;
 
         Ok(Self {
-            q_proj,
-            k_proj,
-            v_proj,
+            qkv: Linear::new(
+                Tensor::cat(&[q_proj.weight(), k_proj.weight(), v_proj.weight()], 0)?,
+                None,
+            ),
             o_proj,
             q_norm,
             k_norm,
@@ -252,9 +269,14 @@ impl Attention {
         let (batch, seq_len, _) = hidden_states.dims3()?;
 
         // Project Q, K, V
-        let q = self.q_proj.forward(hidden_states)?;
-        let k = self.k_proj.forward(hidden_states)?;
-        let v = self.v_proj.forward(hidden_states)?;
+        let packed = self.qkv.forward(hidden_states)?;
+        let q_width = self.num_heads * self.head_dim;
+        let kv_width = self.num_kv_heads * self.head_dim;
+        let q = packed.narrow(2, 0, q_width)?.contiguous()?;
+        let k = packed.narrow(2, q_width, kv_width)?.contiguous()?;
+        let v = packed
+            .narrow(2, q_width + kv_width, kv_width)?
+            .contiguous()?;
 
         // Reshape to [batch, seq, heads, head_dim] for QK norm
         let q = q.reshape((batch, seq_len, self.num_heads, self.head_dim))?;
@@ -280,9 +302,18 @@ impl Attention {
             (k, v)
         };
 
-        let attn_output = if q.device().is_metal() && attention_mask.is_none() {
-            // Metal SDPA for decode steps (seq_len=1, no mask needed).
-            // Fused tiled kernel with native GQA; 2-pass for k_seq >= 1024.
+        let keys = k.dim(2)?;
+        let use_sdpa = q.device().is_metal()
+            || (q.device().is_cuda()
+                && keys <= 256
+                && self.head_dim <= 128
+                && !q.track_op()
+                && !k.track_op()
+                && !v.track_op());
+        #[cfg(feature = "vulkan")]
+        let use_sdpa = use_sdpa || use_vulkan_sdpa(q.device(), keys, self.head_dim);
+        let attn_output = if use_sdpa && attention_mask.is_none() {
+            // GQA with one KV copy per group.
             // Layout: [B, H, S, D] — already in this form after transpose.
             let q = q.contiguous()?;
             let k = k.contiguous()?;
@@ -302,7 +333,7 @@ impl Attention {
                 self.num_heads * self.head_dim,
             ))?
         } else {
-            // CPU/CUDA-without-flash fallback: manual scaled dot-product attention
+            // Explicit masks and shapes outside the fused kernels use ordinary attention.
             let k = self.repeat_kv(&k)?;
             let v = self.repeat_kv(&v)?;
             let q = q.contiguous()?;
@@ -345,8 +376,7 @@ impl Attention {
 
 /// MLP block with SwiGLU activation
 pub struct MLP {
-    gate_proj: Linear,
-    up_proj: Linear,
+    proj: candle_nn::fused::SwiGluProjection,
     down_proj: Linear,
 }
 
@@ -356,17 +386,21 @@ impl MLP {
         let intermediate_size = config.intermediate_size;
 
         Ok(Self {
-            gate_proj: linear_no_bias(hidden_size, intermediate_size, vb.pp("gate_proj"))?,
-            up_proj: linear_no_bias(hidden_size, intermediate_size, vb.pp("up_proj"))?,
+            // Inference packs immutable weights, including those supplied by a VarMap.
+            proj: candle_nn::fused::SwiGluProjection::new(
+                &linear_no_bias(hidden_size, intermediate_size, vb.pp("gate_proj"))?
+                    .weight()
+                    .detach(),
+                &linear_no_bias(hidden_size, intermediate_size, vb.pp("up_proj"))?
+                    .weight()
+                    .detach(),
+            )?,
             down_proj: linear_no_bias(intermediate_size, hidden_size, vb.pp("down_proj"))?,
         })
     }
 
     pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
-        let gate = self.gate_proj.forward(x)?;
-        let gate = candle_nn::ops::silu(&gate)?;
-        let up = self.up_proj.forward(x)?;
-        Ok(self.down_proj.forward(&(gate * up)?)?)
+        Ok(self.down_proj.forward(&self.proj.forward(x)?)?)
     }
 }
 
@@ -404,12 +438,45 @@ impl DecoderLayer {
         kv_cache: Option<&mut AnyKVCache>,
         offset: usize,
     ) -> Result<Tensor> {
-        // Self-attention with residual
-        let residual = hidden_states;
-        let hidden_states = self.input_layernorm.forward(hidden_states)?;
+        let normed = self.input_layernorm.forward(hidden_states)?;
+        self.forward_normed(
+            hidden_states,
+            &normed,
+            rope,
+            attention_mask,
+            kv_cache,
+            offset,
+        )
+    }
+
+    #[cfg(feature = "vulkan")]
+    pub(super) fn normalize_table(&self, table: &Tensor) -> Result<Tensor> {
+        let cpu = &Device::Cpu;
+        let x = table.to_device(cpu)?.to_dtype(candle_core::DType::F32)?;
+        let w = self
+            .input_layernorm
+            .weight()
+            .to_device(cpu)?
+            .to_dtype(candle_core::DType::F32)?;
+        Ok(
+            candle_nn::ops::rms_norm(&x, &w, self.input_layernorm.eps() as f32)?
+                .to_dtype(table.dtype())?
+                .to_device(table.device())?,
+        )
+    }
+
+    pub(super) fn forward_normed(
+        &self,
+        residual: &Tensor,
+        hidden_states: &Tensor,
+        rope: &RoPEType,
+        attention_mask: Option<&Tensor>,
+        kv_cache: Option<&mut AnyKVCache>,
+        offset: usize,
+    ) -> Result<Tensor> {
         let hidden_states =
             self.self_attn
-                .forward(&hidden_states, rope, attention_mask, kv_cache, offset)?;
+                .forward(hidden_states, rope, attention_mask, kv_cache, offset)?;
 
         // Fused: residual add + post_attention_layernorm in one kernel (CUDA)
         let (normed, hidden_states) = self

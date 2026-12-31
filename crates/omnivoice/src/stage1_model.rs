@@ -252,7 +252,7 @@ impl ResidualVectorQuantizer {
 
 #[derive(Debug, Clone)]
 struct Snake1d {
-    alpha: Tensor,
+    op: candle_nn::fused::Snake,
 }
 
 impl Snake1d {
@@ -261,7 +261,9 @@ impl Snake1d {
             Ok(alpha) => alpha,
             Err(_) => ws.get((channels, 1), "alpha")?.reshape((1, channels, 1))?,
         };
-        Ok(Self { alpha })
+        Ok(Self {
+            op: candle_nn::fused::Snake::new(&alpha)?,
+        })
     }
 }
 
@@ -269,9 +271,7 @@ impl Module for Snake1d {
     fn forward(&self, xs: &Tensor) -> CandleResult<Tensor> {
         let xs_shape = xs.shape();
         let xs = xs.flatten_from(2)?;
-        let sin = self.alpha.broadcast_mul(&xs)?.sin()?;
-        let sin = (&sin * &sin)?;
-        (xs + (&self.alpha + 1e-9)?.recip()?.broadcast_mul(&sin)?)?.reshape(xs_shape)
+        self.op.forward(&xs)?.reshape(xs_shape)
     }
 }
 
@@ -406,5 +406,34 @@ impl Module for AcousticDecoder {
             xs = xs.apply(block)?;
         }
         xs.apply(&self.snake1)?.apply(&self.conv2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use candle_core::Device;
+
+    #[test]
+    fn snake_preserves_channel_parameters_and_trailing_dimensions() -> Result<()> {
+        let alpha = Tensor::new(&[[[0.5f32], [2.0]]], &Device::Cpu)?;
+        let layer = Snake1d {
+            op: candle_nn::fused::Snake::new(&alpha)?,
+        };
+        let input = Tensor::new(
+            &[-1.0f32, 0.0, 0.5, 1.0, 1.5, -0.5, 0.0, 0.25],
+            &Device::Cpu,
+        )?
+        .reshape((1, 2, 2, 2))?;
+        let output = layer.forward(&input)?;
+        assert_eq!(output.dims(), input.dims());
+        let x = input.flatten_from(2)?;
+        let wave = alpha.broadcast_mul(&x)?.sin()?;
+        let expected = (&x + (&alpha + 1e-9)?.recip()?.broadcast_mul(&(&wave * &wave)?)?)?;
+        assert_eq!(
+            output.flatten_all()?.to_vec1::<f32>()?,
+            expected.flatten_all()?.to_vec1::<f32>()?
+        );
+        Ok(())
     }
 }

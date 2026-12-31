@@ -17,6 +17,7 @@ async fn main() -> anyhow::Result<()> {
         "cpu" => talechime_protocol::Device::Cpu,
         "cuda" => talechime_protocol::Device::Cuda,
         "metal" => talechime_protocol::Device::Metal,
+        "vulkan" => talechime_protocol::Device::Vulkan,
         other => anyhow::bail!("unsupported probe device {other}"),
     };
     let text = args.next().unwrap_or_else(|| "你好，欢迎收听。".into());

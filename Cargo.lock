@@ -172,6 +172,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
+name = "ash"
+version = "0.38.0+1.3.281"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
+dependencies = [
+ "libloading 0.8.9",
+]
+
+[[package]]
 name = "assert-json-diff"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -511,9 +520,10 @@ dependencies = [
 [[package]]
 name = "candle-core"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=02188fcc002560363e4cd549eb734ac95790dff4#02188fcc002560363e4cd549eb734ac95790dff4"
+source = "git+https://github.com/yexiyue/candle?rev=9d8617ea724b4cb0d057433cdb1de20e757c53e6#9d8617ea724b4cb0d057433cdb1de20e757c53e6"
 dependencies = [
  "accelerate-src",
+ "ash",
  "byteorder",
  "candle-kernels",
  "candle-metal-kernels",
@@ -524,6 +534,7 @@ dependencies = [
  "libc",
  "libm",
  "memmap2",
+ "naga",
  "num-traits",
  "num_cpus",
  "objc2-foundation",
@@ -543,7 +554,7 @@ dependencies = [
 [[package]]
 name = "candle-kernels"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=02188fcc002560363e4cd549eb734ac95790dff4#02188fcc002560363e4cd549eb734ac95790dff4"
+source = "git+https://github.com/yexiyue/candle?rev=9d8617ea724b4cb0d057433cdb1de20e757c53e6#9d8617ea724b4cb0d057433cdb1de20e757c53e6"
 dependencies = [
  "cudaforge",
 ]
@@ -551,7 +562,7 @@ dependencies = [
 [[package]]
 name = "candle-metal-kernels"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=02188fcc002560363e4cd549eb734ac95790dff4#02188fcc002560363e4cd549eb734ac95790dff4"
+source = "git+https://github.com/yexiyue/candle?rev=9d8617ea724b4cb0d057433cdb1de20e757c53e6#9d8617ea724b4cb0d057433cdb1de20e757c53e6"
 dependencies = [
  "block2",
  "half",
@@ -566,7 +577,7 @@ dependencies = [
 [[package]]
 name = "candle-nn"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=02188fcc002560363e4cd549eb734ac95790dff4#02188fcc002560363e4cd549eb734ac95790dff4"
+source = "git+https://github.com/yexiyue/candle?rev=9d8617ea724b4cb0d057433cdb1de20e757c53e6#9d8617ea724b4cb0d057433cdb1de20e757c53e6"
 dependencies = [
  "accelerate-src",
  "candle-core",
@@ -584,7 +595,7 @@ dependencies = [
 [[package]]
 name = "candle-transformers"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=02188fcc002560363e4cd549eb734ac95790dff4#02188fcc002560363e4cd549eb734ac95790dff4"
+source = "git+https://github.com/yexiyue/candle?rev=9d8617ea724b4cb0d057433cdb1de20e757c53e6#9d8617ea724b4cb0d057433cdb1de20e757c53e6"
 dependencies = [
  "accelerate-src",
  "byteorder",
@@ -750,6 +761,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "codespan-reporting"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe6d2e5af09e8c8ad56c969f2157a3d4238cebc7c55f0a517728c38f7b200f81"
+dependencies = [
+ "unicode-width",
 ]
 
 [[package]]
@@ -1131,7 +1151,7 @@ checksum = "7359bf1de037ddada72729c3acec9b040f3468400c6e9e740b01ba0cd2e89562"
 dependencies = [
  "float8",
  "half",
- "libloading",
+ "libloading 0.9.1",
 ]
 
 [[package]]
@@ -2499,7 +2519,7 @@ checksum = "394a3e4929d9c07990905ade58faab01b3cb33b0bbbdf0f809aca8a8d81ee22b"
 dependencies = [
  "bytecount",
  "jieba-macros",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "wasm-bindgen",
 ]
@@ -2675,6 +2695,16 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link 0.2.1",
+]
 
 [[package]]
 name = "libloading"
@@ -2944,6 +2974,31 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "naga"
+version = "27.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "066cf25f0e8b11ee0df221219010f213ad429855f57c494f995590c861a9a7d8"
+dependencies = [
+ "arrayvec",
+ "bit-set",
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "codespan-reporting",
+ "half",
+ "hashbrown 0.16.1",
+ "indexmap",
+ "libm",
+ "log",
+ "num-traits",
+ "once_cell",
+ "pp-rs",
+ "rustc-hash 1.1.0",
+ "spirv",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -3633,6 +3688,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
+name = "pp-rs"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb458bb7f6e250e6eb79d5026badc10a3ebb8f9a15d1fff0f13d17c71f4d6dee"
+dependencies = [
+ "unicode-xid",
+]
+
+[[package]]
 name = "ppv-lite86"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3759,7 +3823,7 @@ dependencies = [
  "pin-project-lite",
  "quinn-proto",
  "quinn-udp",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "rustls",
  "socket2",
  "thiserror 2.0.24",
@@ -3781,7 +3845,7 @@ dependencies = [
  "rand 0.10.5",
  "rand_pcg",
  "ring",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "rustls",
  "rustls-pki-types",
  "slab",
@@ -4224,6 +4288,12 @@ dependencies = [
  "visibility",
  "windowfunctions",
 ]
+
+[[package]]
+name = "rustc-hash"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
 
 [[package]]
 name = "rustc-hash"
@@ -4707,6 +4777,15 @@ name = "spin"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
+
+[[package]]
+name = "spirv"
+version = "0.3.0+sdk-1.3.268.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eda41003dc44290527a59b13432d4a0379379fa074b70174882adfbdfd917844"
+dependencies = [
+ "bitflags 2.13.2",
+]
 
 [[package]]
 name = "spm_precompiled"
@@ -5960,6 +6039,18 @@ name = "unicode-segmentation"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "unicode-xid"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unicode_categories"

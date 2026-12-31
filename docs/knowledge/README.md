@@ -1,5 +1,7 @@
 # 项目知识库
 
+[三模型融合算子和 Vulkan](decisions/candle-vulkan.md)记录 2026-12-31 的设备选择、运行时缓存、固定来源与验证边界。
+
 [对白提取的对齐与内存](decisions/dialogue-isolation.md)记录 Bandit v2 分块、输出轴顺序和真实验证边界。
 
 

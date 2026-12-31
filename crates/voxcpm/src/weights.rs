@@ -257,6 +257,41 @@ mod tests {
     }
 
     #[test]
+    fn gguf_preserves_q8_only_for_quantized_matrices() -> Result<()> {
+        use candle_core::quantized::{QTensor, gguf_file};
+
+        let blob = CacheBlob::new()?;
+        let w = Tensor::from_vec(vec![127f32 / 128.; 128], (2, 64), &Device::Cpu)?;
+        let q8 = QTensor::quantize(&w, GgmlDType::Q8_0)?;
+        let f16 = QTensor::quantize(&w, GgmlDType::F16)?;
+        gguf_file::write(
+            &mut File::create(&blob.0)?,
+            &[],
+            &[("gate.weight", &q8), ("up.weight", &f16)],
+        )?;
+        let mut weights = Weights::open(&blob.0, &Device::Cpu, DType::F32)?;
+        let gate = weights.linear("gate", false)?;
+        let up = weights.linear("up", false)?;
+        assert!(matches!(&gate.mat, QMatMul::QTensor(q) if q.dtype() == GgmlDType::Q8_0));
+        assert!(matches!(&up.mat, QMatMul::Tensor(t) if t.dtype() == DType::F32));
+
+        // The official F32 oracle explicitly disables quantized matmul.
+        weights.quantized = false;
+        let dense = weights.linear("gate", false)?;
+        assert!(matches!(&dense.mat, QMatMul::Tensor(t) if t.dtype() == DType::F32));
+        let x = w.narrow(0, 0, 1)?.unsqueeze(0)?;
+        for layer in [gate, up, dense] {
+            let y = layer.forward(&x)?;
+            assert_eq!(y.dims(), [1, 1, 2]);
+            assert_eq!(
+                y.flatten_all()?.to_vec1::<f32>()?,
+                [64. * (127f32 / 128.).powi(2); 2]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn loads_safetensors_model_from_extensionless_cache_blob() -> Result<()> {
         let blob = CacheBlob::new()?;
         let tensor = Tensor::new(&[1.25f32, -2.5], &Device::Cpu)?;

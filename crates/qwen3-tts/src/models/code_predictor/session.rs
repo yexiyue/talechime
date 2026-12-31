@@ -46,6 +46,32 @@ impl<'a> CodePredictorSession<'a> {
             .generate_acoustic_codes(talker_hidden, semantic_embed, &mut self.caches)
     }
 
+    /// Return the frame IDs and the semantic + acoustic residual for the talker.
+    /// Reuse already gathered vectors so no lookup reads the concatenated IDs.
+    pub(crate) fn generate_with_sum(
+        &mut self,
+        talker_hidden: &Tensor,
+        semantic_embed: &Tensor,
+    ) -> Result<(Tensor, Tensor)> {
+        // The CUDA graph captures only codes, not the intermediate embeddings.
+        if self.predictor.device.is_cuda() {
+            let codes = self.generate(talker_hidden, semantic_embed)?;
+            let sum = self
+                .predictor
+                .get_codec_embeddings_sum_from_tensor(semantic_embed, &codes)?;
+            return Ok((codes, sum));
+        }
+        let mut embeddings = Vec::with_capacity(self.predictor.config.num_code_groups);
+        embeddings.push(semantic_embed.clone());
+        let codes = self.predictor.generate_inner(
+            talker_hidden,
+            semantic_embed,
+            &mut self.caches,
+            Some(&mut embeddings),
+        )?;
+        Ok((codes, super::sum_codebook_embeddings(&embeddings)?))
+    }
+
     #[cfg(test)]
     pub fn replaying(&self) -> bool {
         #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
@@ -68,7 +94,7 @@ mod tests {
     use candle_core::{DType, Device};
     use candle_nn::{VarBuilder, VarMap};
 
-    fn tiny_predictor(device: &Device) -> CodePredictor {
+    fn tiny_predictor(device: &Device, codec_embed_dim: Option<usize>) -> CodePredictor {
         let varmap = VarMap::new();
         let vb = VarBuilder::from_varmap(&varmap, DType::F32, device);
         let config = CodePredictorConfig {
@@ -80,6 +106,7 @@ mod tests {
             head_dim: 8,
             vocab_size: 64,
             num_code_groups: 4,
+            codec_embed_dim,
             ..Default::default()
         };
         CodePredictor::new(config, vb).expect("tiny code predictor")
@@ -106,8 +133,17 @@ mod tests {
 
     #[test]
     fn session_matches_direct_eager_across_frames() -> Result<()> {
+        check_session(None)
+    }
+
+    #[test]
+    fn projected_predictor_sums_in_talker_width() -> Result<()> {
+        check_session(Some(64))
+    }
+
+    fn check_session(codec_embed_dim: Option<usize>) -> Result<()> {
         let device = Device::Cpu;
-        let predictor = tiny_predictor(&device);
+        let predictor = tiny_predictor(&device, codec_embed_dim);
         let mut session = CodePredictorSession::new(&predictor);
         let mut direct = predictor.new_kv_caches();
         assert!(!session.replaying());
@@ -119,6 +155,11 @@ mod tests {
             assert_eq!(actual.dims(), &[predictor.config.num_code_groups - 1]);
             // The session must reset its caches exactly like a direct caller.
             assert_eq!(actual.to_vec1::<u32>()?, expected.to_vec1::<u32>()?);
+            let (codes, sum) = session.generate_with_sum(&hidden, &semantic)?;
+            let reference = predictor.get_codec_embeddings_sum_from_tensor(&semantic, &expected)?;
+            assert_eq!(codes.to_vec1::<u32>()?, expected.to_vec1::<u32>()?);
+            assert_eq!(sum.dims(), semantic.dims());
+            assert_eq!(sum.to_vec3::<f32>()?, reference.to_vec3::<f32>()?);
         }
         Ok(())
     }

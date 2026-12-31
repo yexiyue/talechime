@@ -26,6 +26,7 @@ def collect(directory, destination):
 
 
 collect(root / 'crates', output / 'crates')
+collect(root / 'docs' / 'legal' / 'candle', output / 'dependencies' / 'candle-fork')
 collect(root / 'third-party', output / 'third-party')
 if gpu:
     features = ['--no-default-features', '--features', 'talechime-gpu/cuda,talechime-gpu/cudnn']

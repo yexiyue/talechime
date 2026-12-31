@@ -138,6 +138,8 @@ impl CodePredictorConfig {
 pub struct CodePredictor {
     /// Codec embeddings for each acoustic group (0-14 for groups 2-16)
     codec_embeddings: Vec<Embedding>,
+    #[cfg(feature = "vulkan")]
+    normalized_embeddings: Option<Vec<Tensor>>,
     /// Projection from codec_embed_dim to hidden_size (for CustomVoice models)
     small_to_mtp_projection: Option<Linear>,
     /// Transformer layers
@@ -168,6 +170,10 @@ impl CodePredictor {
 
     /// Create new code predictor
     pub fn new(config: CodePredictorConfig, vb: VarBuilder) -> Result<Self> {
+        anyhow::ensure!(
+            config.num_code_groups >= 2,
+            "expected at least one acoustic code group"
+        );
         let layer_config = config.to_layer_config();
         let num_acoustic_groups = config.num_code_groups - 1;
         let codec_embed_dim = config.codec_embed_dim();
@@ -231,7 +237,26 @@ impl CodePredictor {
         let device = vb.device().clone();
         let dtype = vb.dtype();
 
+        // Vulkan's small, unbatched RMS uses a sequential F32 host fold.
+        // Cache that exact result for the first layer without changing the
+        // unnormalized vector used in the residual and the talker sum.
+        #[cfg(feature = "vulkan")]
+        let normalized_embeddings =
+            if device.is_vulkan() && small_to_mtp_projection.is_none() && !layers.is_empty() {
+                Some(
+                    codec_embeddings
+                        .iter()
+                        .take(num_acoustic_groups - 1)
+                        .map(|e| layers[0].normalize_table(e.embeddings()))
+                        .collect::<Result<Vec<_>>>()?,
+                )
+            } else {
+                None
+            };
+
         Ok(Self {
+            #[cfg(feature = "vulkan")]
+            normalized_embeddings,
             codec_embeddings,
             small_to_mtp_projection,
             layers,
@@ -335,6 +360,16 @@ impl CodePredictor {
         semantic_embed: &Tensor,
         cp_kv_caches: &mut [AnyKVCache],
     ) -> Result<Tensor> {
+        self.generate_inner(talker_hidden, semantic_embed, cp_kv_caches, None)
+    }
+
+    fn generate_inner(
+        &self,
+        talker_hidden: &Tensor,
+        semantic_embed: &Tensor,
+        cp_kv_caches: &mut [AnyKVCache],
+        mut embeddings: Option<&mut Vec<Tensor>>,
+    ) -> Result<Tensor> {
         #[cfg(feature = "profiling")]
         let _span = tracing::info_span!("code_predictor_inner").entered();
 
@@ -365,19 +400,25 @@ impl CodePredictor {
         let seq_len = input.dim(1)?;
         // Use cached mask for the standard 2-token prefill, create on-the-fly otherwise
         let dynamic_mask;
-        let mask = if seq_len == 2 {
-            &self.prefill_mask
+        let attention_mask = if seq_len == 2 {
+            Some(&self.prefill_mask)
         } else {
             dynamic_mask = self.create_causal_mask(seq_len, device)?;
-            &dynamic_mask
+            Some(&dynamic_mask)
         };
 
+        // The cache was reset above. For a short prefill, Vulkan SDPA
+        // implements the same causal triangle without materializing scores.
+        #[cfg(feature = "vulkan")]
+        let attention_mask = attention_mask.filter(|_| {
+            !super::transformer::use_vulkan_sdpa(device, seq_len, self.config.head_dim)
+        });
         let mut hidden = input;
         for (i, layer) in self.layers.iter().enumerate() {
             hidden = layer.forward(
                 &hidden,
                 &self.rope,
-                Some(mask),
+                attention_mask,
                 Some(&mut cp_kv_caches[i]),
                 0,
             )?;
@@ -387,19 +428,14 @@ impl CodePredictor {
         drop(_prefill_span);
 
         // Step 2: Predict first acoustic code from last position
-        // Keep codes as GPU tensors to avoid per-step GPU→CPU syncs.
-        // Pre-allocate a single [num_acoustic] tensor and write each code into it
-        // to avoid Tensor::cat overhead on many small tensors.
+        // Keep each argmax output intact for the following embedding lookup.
+        // Rebuilding the full vector with slice_assign would force a host
+        // fallback at every step on Vulkan.
         let last_hidden = hidden.i((.., seq_len - 1..seq_len, ..))?;
         let logits = self.lm_heads[0].forward(&last_hidden)?;
-        let first_code = logits.argmax(D::Minus1)?.flatten_all()?; // [1] tensor on GPU
-
-        let mut all_codes = Tensor::zeros(num_acoustic, candle_core::DType::U32, device)?;
-        let range = 0..1;
-        all_codes = all_codes.slice_assign(&[range], &first_code)?;
-
-        // Also keep a reference to the latest code for embedding lookup
-        let mut prev_code = first_code;
+        let codes = Tensor::zeros(num_acoustic, DType::U32, device)?;
+        let mut prev_code = logits.argmax(D::Minus1)?.reshape(1)?;
+        codes.slice_set(&prev_code, 0, 0)?;
 
         // Step 3: Autoregressively generate remaining 14 codes
         for (offset, group_idx) in (seq_len..).zip(1..num_acoustic) {
@@ -409,6 +445,11 @@ impl CodePredictor {
             // Embed previous code using the previous group's embedding (stays on GPU)
             let code_embed = self.codec_embeddings[group_idx - 1].forward(&prev_code)?;
             let code_embed = code_embed.unsqueeze(0)?; // [1, 1, codec_embed_dim]
+
+            // The residual sum uses the original codebook width, before projection.
+            if let Some(ref mut saved) = embeddings {
+                saved.push(code_embed.clone());
+            }
 
             // Apply projection if needed
             let code_embed = if let Some(proj) = &self.small_to_mtp_projection {
@@ -421,19 +462,40 @@ impl CodePredictor {
             // no masking needed (all-zeros mask is a no-op).
             let mut h = code_embed;
             for (i, layer) in self.layers.iter().enumerate() {
+                #[cfg(feature = "vulkan")]
+                if i == 0
+                    && let Some(tables) = &self.normalized_embeddings
+                {
+                    let normed = tables[group_idx - 1].embedding(&prev_code)?.unsqueeze(0)?;
+                    h = layer.forward_normed(
+                        &h,
+                        &normed,
+                        &self.rope,
+                        None,
+                        Some(&mut cp_kv_caches[i]),
+                        offset,
+                    )?;
+                    continue;
+                }
                 h = layer.forward(&h, &self.rope, None, Some(&mut cp_kv_caches[i]), offset)?;
             }
             h = self.norm.forward(&h)?;
 
             // Predict next code (stays on GPU)
             let logits = self.lm_heads[group_idx].forward(&h)?;
-            let next_code = logits.argmax(D::Minus1)?.flatten_all()?; // [1] tensor on GPU
-            let range = group_idx..group_idx + 1;
-            all_codes = all_codes.slice_assign(&[range], &next_code)?;
-            prev_code = next_code;
+            prev_code = logits.argmax(D::Minus1)?.reshape(1)?;
+            codes.slice_set(&prev_code, 0, group_idx)?;
         }
 
-        Ok(all_codes)
+        if let Some(saved) = embeddings {
+            let last = num_acoustic - 1;
+            saved.push(
+                self.codec_embeddings[last]
+                    .forward(&prev_code)?
+                    .unsqueeze(0)?,
+            );
+        }
+        Ok(codes)
     }
 
     fn create_causal_mask(&self, seq_len: usize, device: &candle_core::Device) -> Result<Tensor> {
@@ -554,6 +616,12 @@ impl CodePredictor {
 pub(crate) fn sum_codebook_embeddings(embeddings: &[Tensor]) -> Result<Tensor> {
     anyhow::ensure!(!embeddings.is_empty(), "empty codebook embeddings");
     let dtype = embeddings[0].dtype();
+    #[cfg(feature = "vulkan")]
+    if embeddings[0].device().is_vulkan()
+        && let Some(sum) = candle_core::vulkan_backend::shaders::try_sum_tensors(embeddings)?
+    {
+        return Ok(sum);
+    }
     let stacked = Tensor::stack(embeddings, 0)?;
     // Avoid rounding after each addition of a low-precision codebook vector.
     let accumulated = match dtype {

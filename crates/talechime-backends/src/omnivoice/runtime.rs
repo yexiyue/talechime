@@ -54,6 +54,8 @@ pub(super) fn options_device(device: Device) -> Option<DeviceSpec> {
         Device::Cpu => Some(DeviceSpec::Cpu),
         Device::Cuda => Some(DeviceSpec::Cuda(0)),
         Device::Metal => Some(DeviceSpec::Metal),
+        #[cfg(feature = "omnivoice-vulkan")]
+        Device::Vulkan => Some(DeviceSpec::Vulkan),
         _ => None,
     }
 }

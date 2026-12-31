@@ -14,6 +14,8 @@ pub enum DeviceSpec {
     Cpu,
     Cuda(usize),
     Metal,
+    #[cfg(feature = "vulkan")]
+    Vulkan,
 }
 
 impl DeviceSpec {
@@ -34,6 +36,10 @@ impl DeviceSpec {
         if normalized == "metal" {
             return Ok(Self::Metal);
         }
+        #[cfg(feature = "vulkan")]
+        if normalized == "vulkan" {
+            return Ok(Self::Vulkan);
+        }
         if let Some(index) = normalized.strip_prefix("cuda:") {
             let ordinal = index.parse::<usize>().map_err(|_| {
                 OmniVoiceError::InvalidRequest(format!("invalid cuda device ordinal in {value}"))
@@ -51,6 +57,12 @@ impl DeviceSpec {
             Self::Cpu => Ok(Device::Cpu),
             Self::Cuda(index) => resolve_cuda_device(index),
             Self::Metal => resolve_metal_device(),
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan => {
+                let device = Device::new_vulkan(0)?;
+                require_vulkan_hardware(device.as_vulkan_device()?.is_cpu_device())?;
+                Ok(device)
+            }
         }
     }
 }
@@ -83,6 +95,8 @@ impl DTypeSpec {
                 // Stage0 backbone: f16 on GPU backends. Stage1/audio stay f32
                 // via the audio dtype resolver.
                 DeviceSpec::Cuda(_) | DeviceSpec::Metal | DeviceSpec::Auto => DType::F16,
+                #[cfg(feature = "vulkan")]
+                DeviceSpec::Vulkan => DType::F16,
                 DeviceSpec::Cpu => DType::F32,
             },
             Self::F32 => DType::F32,
@@ -108,7 +122,7 @@ impl DTypeSpec {
 }
 
 fn device_prefers_f16_activations(device: &Device) -> bool {
-    device.is_cuda() || device.is_metal()
+    !device.is_cpu()
 }
 
 pub(crate) fn activation_dtype_for_weights(
@@ -275,9 +289,21 @@ fn resolve_auto_device() -> Result<Device> {
             }
             DeviceSpec::Cpu => return Ok(Device::Cpu),
             DeviceSpec::Auto => {}
+            #[cfg(feature = "vulkan")]
+            DeviceSpec::Vulkan => {}
         }
     }
     Ok(Device::Cpu)
+}
+
+#[cfg(feature = "vulkan")]
+fn require_vulkan_hardware(is_cpu_device: bool) -> Result<()> {
+    if is_cpu_device {
+        return Err(OmniVoiceError::Unsupported(
+            "Vulkan requires a hardware adapter, found a software device".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(feature = "cuda")]
@@ -341,6 +367,49 @@ mod tests {
         assert_eq!(DeviceSpec::parse("cpu").unwrap(), DeviceSpec::Cpu);
         assert_eq!(DeviceSpec::parse("cuda:3").unwrap(), DeviceSpec::Cuda(3));
         assert_eq!(DeviceSpec::parse("metal").unwrap(), DeviceSpec::Metal);
+    }
+
+    #[test]
+    fn auto_only_considers_existing_backends_in_order() {
+        assert_eq!(DeviceSpec::default(), DeviceSpec::Auto);
+        assert_eq!(
+            super::auto_device_resolution_order(),
+            [
+                #[cfg(feature = "cuda")]
+                DeviceSpec::Cuda(0),
+                #[cfg(all(feature = "metal", target_os = "macos"))]
+                DeviceSpec::Metal,
+                DeviceSpec::Cpu,
+            ]
+        );
+    }
+
+    #[cfg(not(feature = "vulkan"))]
+    #[test]
+    fn vulkan_name_requires_the_model_feature() {
+        assert!(DeviceSpec::parse("vulkan").is_err());
+    }
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    fn explicit_vulkan_uses_gpu_activation_defaults() {
+        let device = DeviceSpec::parse(" VuLkAn ").unwrap();
+        assert_eq!(device, DeviceSpec::Vulkan);
+        assert_eq!(
+            super::DTypeSpec::Auto.resolve_for_device(device),
+            DType::F16
+        );
+        assert_eq!(super::DTypeSpec::F32.resolve_for_device(device), DType::F32);
+    }
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    fn vulkan_rejects_software_adapters() {
+        assert!(matches!(
+            super::require_vulkan_hardware(true),
+            Err(crate::OmniVoiceError::Unsupported(_))
+        ));
+        super::require_vulkan_hardware(false).unwrap();
     }
 
     #[test]

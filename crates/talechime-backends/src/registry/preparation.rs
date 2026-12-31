@@ -83,7 +83,11 @@ impl ResolvedModel {
                 .reference_entry(&self.root, "custom:storage-probe")?;
             super::reference::validate_location(&self.root, &entry)?;
         }
-        let available = self.available_devices();
+        let mut available = self.available_devices();
+        // Vulkan is explicit-only, including when reading cached calibration.
+        if options.device == Device::Auto {
+            available.retain(|device| *device != Device::Vulkan);
+        }
         anyhow::ensure!(
             options.device == Device::Auto || available.contains(&options.device),
             "device {:?} is unavailable for {}/{}",

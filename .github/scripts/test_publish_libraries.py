@@ -43,6 +43,7 @@ class PublicationOrderTests(unittest.TestCase):
         workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["dependencies"]
         for directory in release.PACKAGES:
             manifest = tomllib.loads((root / "crates" / directory / "Cargo.toml").read_text())
+            self.assertIsNot(manifest["package"].get("publish"), False, directory)
             for key, dep in manifest.get("dependencies", {}).items():
                 if not isinstance(dep, dict):
                     continue

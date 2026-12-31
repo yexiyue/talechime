@@ -16,3 +16,13 @@ mod weights;
 pub use model::{CudaGraphStatus, Model, Options, Outcome, Reference, SAMPLE_RATE};
 pub use timing::Timings;
 pub mod tokenizer;
+
+/// Open a Vulkan GPU by ordinal. CPU-based software adapters are not accelerators.
+#[cfg(feature = "vulkan")]
+pub fn vulkan_device(ordinal: usize) -> candle_core::Result<candle_core::Device> {
+    let device = candle_core::Device::new_vulkan(ordinal)?;
+    if device.as_vulkan_device()?.is_cpu_device() {
+        candle_core::bail!("VoxCPM2 requires a hardware Vulkan adapter");
+    }
+    Ok(device)
+}

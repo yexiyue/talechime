@@ -1,4 +1,6 @@
 [package]
+# Requires the workspace Candle fork. See docs/legal/candle/SOURCE.md.
+publish = false
 name = "talechime"
 version = "0.8.1"
 edition = "2024"
@@ -8,6 +10,9 @@ default-run = "talechime"
 description = "Local speech synthesis, continuous listening and JSON Lines worker"
 repository = "https://github.com/yexiyue/talechime"
 homepage = "https://github.com/yexiyue/talechime"
+
+[package.metadata.dist]
+dist = true
 
 [[bin]]
 name = "talechime"
@@ -45,13 +50,16 @@ moss-candle = ["moss", "talechime-backends/moss-candle"]
 moss-candle-cuda = ["moss-candle", "talechime-backends/moss-candle-cuda"]
 moss-candle-metal = ["moss-candle", "talechime-backends/moss-candle-metal"]
 qwen = ["talechime-backends/qwen"]
+qwen-vulkan = ["qwen", "talechime-backends/qwen-vulkan"]
 qwen-metal = ["qwen", "talechime-backends/qwen-metal"]
 qwen-cuda = ["qwen", "talechime-backends/qwen-cuda"]
 voxcpm = ["talechime-backends/voxcpm"]
 voxcpm-cuda = ["voxcpm", "talechime-backends/voxcpm-cuda"]
+voxcpm-vulkan = ["voxcpm", "talechime-backends/voxcpm-vulkan"]
 voxcpm-metal = ["voxcpm", "talechime-backends/voxcpm-metal"]
 omnivoice = ["talechime-backends/omnivoice"]
 omnivoice-cuda = ["omnivoice", "talechime-backends/omnivoice-cuda"]
+omnivoice-vulkan = ["omnivoice", "talechime-backends/omnivoice-vulkan"]
 omnivoice-metal = ["omnivoice", "talechime-backends/omnivoice-metal"]
 
 [dependencies]

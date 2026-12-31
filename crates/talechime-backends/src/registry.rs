@@ -424,12 +424,15 @@ impl Registry {
                 | "qwen"
                 | "qwen-cuda"
                 | "qwen-metal"
+                | "qwen-vulkan"
                 | "voxcpm"
                 | "voxcpm-cuda"
                 | "voxcpm-metal"
+                | "voxcpm-vulkan"
                 | "omnivoice"
                 | "omnivoice-cuda"
                 | "omnivoice-metal"
+                | "omnivoice-vulkan"
                 | "cosyvoice3"
                 | "cosyvoice3-cuda"
                 | "cosyvoice3-metal"
@@ -580,6 +583,31 @@ pub(crate) fn speech_manifests()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vulkan_is_opted_in_per_model() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let registry = Registry::new(Some(temp.path().join("data")))?;
+        for (backend, model, enabled) in [
+            ("qwen", "0.6b-customvoice", cfg!(feature = "qwen-vulkan")),
+            ("voxcpm", "2b-q8_0", cfg!(feature = "voxcpm-vulkan")),
+            ("omnivoice", "0.6b", cfg!(feature = "omnivoice-vulkan")),
+            ("voxcpm", "2b-bf16", false),
+            ("moss", "nano-candle", false),
+        ] {
+            let compiled = registry.compiled_devices_for(backend, Some(model));
+            assert_eq!(
+                compiled.contains(&Device::Vulkan),
+                enabled,
+                "{backend}/{model}"
+            );
+            if enabled {
+                assert!(compiled.contains(&Device::Cpu));
+                assert!(Registry::feature_exists(&format!("{backend}-vulkan")));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn clearing_calibration_preserves_shared_and_persistent_files() -> anyhow::Result<()> {

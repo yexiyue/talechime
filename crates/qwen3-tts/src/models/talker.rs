@@ -436,8 +436,8 @@ impl TalkerModel {
             .map(|i| DecoderLayer::new(&layer_config, model.pp(format!("layers.{}", i))))
             .collect::<Result<Vec<_>>>()?;
 
-        // RoPE - use MRoPE if mrope_section is configured
-        let rope = if let Some(mrope_section) = config.mrope_section {
+        // Text-only positions are identical on all three axes. Reuse the standard table on GPU.
+        let rope = if let Some(mrope_section) = config.mrope_section.filter(|_| device.is_cpu()) {
             RoPEType::Multimodal(MRoPE::new(
                 config.head_dim,
                 config.rope_theta,
@@ -903,7 +903,7 @@ impl TalkerModel {
 
     /// Create new KV caches for generation
     pub fn new_kv_caches(&self, max_seq: usize) -> Vec<AnyKVCache> {
-        if (self.device.is_cuda() || self.device.is_metal()) && max_seq > 0 {
+        if !self.device.is_cpu() && max_seq > 0 {
             let dtype = self.codec_head.weight().dtype();
             (0..self.config.num_hidden_layers)
                 .map(|_| {

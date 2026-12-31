@@ -37,6 +37,8 @@ pub enum Device {
     Coreml,
     Metal,
     Cuda,
+    /// Opt-in local GPU execution on supported models.
+    Vulkan,
 }
 
 /// Model-independent user preferences.
@@ -394,6 +396,19 @@ pub const MAX_PLAN_SPANS: usize = 65536;
 #[cfg(test)]
 mod voice_command_tests {
     use super::*;
+
+    #[test]
+    fn vulkan_round_trips_without_changing_the_device_default() {
+        assert_eq!(Device::default(), Device::Auto);
+        assert_eq!(
+            serde_json::to_string(&Device::Vulkan).unwrap(),
+            r#""vulkan""#
+        );
+        assert_eq!(
+            serde_json::from_str::<Device>(r#""vulkan""#).unwrap(),
+            Device::Vulkan
+        );
+    }
 
     #[test]
     fn design_voice_is_additive_and_old_frames_still_parse() {

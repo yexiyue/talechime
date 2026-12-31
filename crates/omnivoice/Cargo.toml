@@ -1,4 +1,6 @@
 [package]
+# Requires the workspace Candle fork. See docs/legal/candle/SOURCE.md.
+publish = false
 rust-version.workspace = true
 name = "talechime-omnivoice"
 version = "0.3.0"
@@ -26,6 +28,7 @@ tokenizers.workspace = true
 rand.workspace = true
 unicode-general-category="1.1.0"
 [features]
+vulkan = ["candle-nn/vulkan", "candle-transformers/vulkan"]
 default=[]
 cuda = ["candle-transformers/cuda", "dep:cudarc"]
 metal = ["candle-nn/metal"]

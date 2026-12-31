@@ -32,6 +32,13 @@ fn check_greedy_confidence(device: &Device) -> Result<()> {
                 width - 1,
                 None,
             )?;
+            #[cfg(feature = "vulkan")]
+            let tokens = if device.is_vulkan() {
+                assert_eq!(tokens.dtype(), DType::U32);
+                tokens.to_dtype(DType::I64)?
+            } else {
+                tokens
+            };
             assert_eq!(
                 tokens.flatten_all()?.to_vec1::<i64>()?,
                 old_probs
@@ -61,6 +68,28 @@ fn check_greedy_confidence(device: &Device) -> Result<()> {
 #[test]
 fn cpu_greedy_confidence_gather_matches_full_reduction() -> Result<()> {
     check_greedy_confidence(&Device::Cpu)
+}
+
+#[cfg(feature = "vulkan")]
+#[test]
+#[ignore = "requires a hardware Vulkan adapter; no model weights"]
+fn vulkan_greedy_confidence_matches_full_reduction() -> Result<()> {
+    check_greedy_confidence(&crate::DeviceSpec::Vulkan.resolve()?)
+}
+
+#[test]
+fn unmask_casts_selected_u32_ids_and_preserves_completed_tokens() -> Result<()> {
+    let device = &Device::Cpu;
+    let current = Tensor::new(&[[[1024i64, 42, 1024, 1024]]], device)?;
+    let predicted = Tensor::new(&[[[7u32, 8, 9, 10]]], device)?;
+    let scores = Tensor::new(&[[[0.5f32, 1.0, 0.25, 0.75]]], device)?;
+    let penalties = Tensor::zeros((1, 1, 1), DType::F32, device)?;
+    let updated = apply_step_updates_device(
+        &current, &predicted, &scores, 1024, 2, &penalties, 0.0, None, None,
+    )?;
+    assert_eq!(updated.dims(), current.dims());
+    assert_eq!(updated.flatten_all()?.to_vec1::<i64>()?, [7, 42, 1024, 10]);
+    Ok(())
 }
 
 #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]

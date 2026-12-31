@@ -86,6 +86,8 @@ pub(super) fn device(selected: Device) -> anyhow::Result<talechime_qwen3_tts::De
         Device::Cuda => Ok(talechime_qwen3_tts::device::cuda(0)?),
         #[cfg(all(feature = "qwen-metal", target_os = "macos"))]
         Device::Metal => Ok(talechime_qwen3_tts::device::metal(0)?),
+        #[cfg(feature = "qwen-vulkan")]
+        Device::Vulkan => talechime_qwen3_tts::device::vulkan(0),
         _ => anyhow::bail!("Qwen device {selected:?} is unavailable"),
     }
 }

@@ -8,14 +8,16 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<_> = std::env::args().collect();
     anyhow::ensure!(
         args.len() >= 5,
-        "MODEL_DIRECTORY cpu|cuda OUTPUT_DIRECTORY TEXT_FILE [REFERENCE.wav [TRANSCRIPT_FILE]]"
+        "MODEL_DIRECTORY cpu|cuda|metal|vulkan OUTPUT_DIRECTORY TEXT_FILE [REFERENCE.wav [TRANSCRIPT_FILE]]"
     );
     let device_started = Instant::now();
     let device = match args[2].as_str() {
         "cpu" => candle_core::Device::Cpu,
         "cuda" => candle_core::Device::new_cuda(0)?,
         "metal" => candle_core::Device::new_metal(0)?,
-        _ => anyhow::bail!("invalid device"),
+        #[cfg(feature = "voxcpm-vulkan")]
+        "vulkan" => talechime_voxcpm::vulkan_device(0)?,
+        _ => anyhow::bail!("invalid or disabled device"),
     };
     let device_init = device_started.elapsed();
     let output = PathBuf::from(&args[3]);

@@ -1,4 +1,4 @@
-//! MiniCPM4 reference attention; cache and RoPE ownership stay in Transformer.
+//! MiniCPM4 grouped-query attention; cache and RoPE ownership stay in Transformer.
 use candle_core::{DType, Result, Tensor};
 
 #[cfg(all(
@@ -25,6 +25,52 @@ pub(crate) fn attention(
     attention_impl(q, k, v, causal, offset, packed)
 }
 
+// SDPA aligns the final query with the final key. The explicit mask below
+// also supports a query window that ends earlier in the cache.
+fn supports_sdpa(q: &Tensor, length: usize, causal: bool, offset: usize) -> bool {
+    let [_, _, tokens, width] = *q.dims() else {
+        return false;
+    };
+    if width != 128
+        || tokens > length
+        || (causal && offset.checked_add(tokens) != Some(length))
+        || !matches!(q.dtype(), DType::F32 | DType::F16 | DType::BF16)
+    {
+        return false;
+    }
+    if q.device().is_metal() {
+        return true;
+    }
+    if length > 256 {
+        return false;
+    }
+    #[cfg(feature = "vulkan")]
+    if let candle_core::Device::Vulkan(device) = q.device() {
+        return device.native_kernels_enabled();
+    }
+    // Keep the CUDA single-query GEMM and its bit-exact packed-key path.
+    q.device().is_cuda() && tokens > 1
+}
+
+fn sdpa_input(x: &Tensor) -> Result<Tensor> {
+    #[cfg(feature = "vulkan")]
+    if x.device().is_vulkan() {
+        // Half-precision kernels read pairs. Even a contiguous slice can
+        // start on the second half of a word, requiring a fresh allocation.
+        let aligned = x.layout().start_offset().is_multiple_of(2)
+            && x.stride()[..3]
+                .iter()
+                .zip(x.dims())
+                .all(|(&s, &n)| n == 1 || s.is_multiple_of(2));
+        return if x.stride()[3] == 1 && (x.dtype() == DType::F32 || aligned) {
+            Ok(x.clone())
+        } else {
+            x.force_contiguous()
+        };
+    }
+    x.contiguous()
+}
+
 fn attention_impl(
     q: &Tensor,
     k: &Tensor,
@@ -35,7 +81,12 @@ fn attention_impl(
 ) -> Result<Tensor> {
     let (batch, heads, tokens, width) = q.dims4()?;
     let (kv_batch, kv_heads, length, kv_width) = k.dims4()?;
-    if kv_heads == 0
+    if batch == 0
+        || heads == 0
+        || tokens == 0
+        || width == 0
+        || length == 0
+        || kv_heads == 0
         || !heads.is_multiple_of(kv_heads)
         || kv_batch != batch
         || kv_width != width
@@ -49,6 +100,23 @@ fn attention_impl(
         any(target_os = "windows", target_os = "linux")
     ))]
     cuda_tests::capture(q, k, v);
+    if [k, v]
+        .iter()
+        .any(|x| x.dtype() != q.dtype() || !x.device().same_device(q.device()))
+    {
+        candle_core::bail!("grouped attention requires matching dtypes and devices");
+    }
+    if supports_sdpa(q, length, causal, offset) {
+        return candle_nn::ops::sdpa(
+            &sdpa_input(q)?,
+            &sdpa_input(k)?,
+            &sdpa_input(v)?,
+            None,
+            causal && tokens > 1,
+            (width as f32).sqrt().recip(),
+            1.,
+        );
+    }
     let groups = heads / kv_heads;
     let repeat = |tensor: &Tensor| {
         tensor
@@ -82,9 +150,9 @@ fn attention_impl(
     };
     let v = repeat(v)?;
     let mut scores = (q.contiguous()?.matmul(&k)?.to_dtype(DType::F32)? / (width as f64).sqrt())?;
-    if causal && tokens > 1 {
+    if causal && offset < length - 1 {
         let mask: Vec<u8> = (0..tokens)
-            .flat_map(|i| (0..length).map(move |j| u8::from(j > offset + i)))
+            .flat_map(|i| (0..length).map(move |j| u8::from(j > offset.saturating_add(i))))
             .collect();
         let mask = Tensor::from_vec(mask, (1, 1, tokens, length), q.device())?
             .broadcast_as(scores.shape())?;
@@ -102,6 +170,90 @@ fn attention_impl(
 mod tests {
     use super::*;
     use candle_core::Device;
+
+    // Only the first key has a nonzero logit and value. A closed-form
+    // softmax checks both the scale and the exact number of visible keys.
+    fn check_window(
+        device: &Device,
+        dtype: DType,
+        tokens: usize,
+        length: usize,
+        offset: usize,
+    ) -> Result<()> {
+        // Start on an odd element to exercise realignment of a contiguous
+        // half-precision view. K and V use the model's transposed layout.
+        let n = 16 * tokens * 128;
+        let q = Tensor::from_vec(vec![0.25f32; n + 1], n + 1, device)?
+            .to_dtype(dtype)?
+            .narrow(0, 1, n)?
+            .reshape((1, 16, tokens, 128))?;
+        let mut data = vec![0f32; length * 2 * 128];
+        data[..128].fill(0.5);
+        data[128..256].fill(-0.5);
+        let k = Tensor::from_vec(data, (1, length, 2, 128), device)?
+            .to_dtype(dtype)?
+            .transpose(1, 2)?;
+        let output = attention(&q, &k, &k, true, offset)?;
+        assert_eq!(output.dims(), q.dims());
+        assert_eq!(output.dtype(), dtype);
+        let values = output
+            .to_dtype(DType::F32)?
+            .flatten_all()?
+            .to_vec1::<f32>()?;
+        let tol = if dtype == DType::F32 { 1e-5 } else { 5e-4 };
+        for (i, row) in values.as_chunks::<128>().0.iter().enumerate() {
+            let value: f64 = if i / tokens < 8 { 0.5 } else { -0.5 };
+            let first = (0.25 * value * 128f64.sqrt()).exp();
+            let others = offset + i % tokens;
+            let expected = (value * first / (first + others as f64)) as f32;
+            for &actual in row {
+                assert!(
+                    (actual - expected).abs() < tol,
+                    "{dtype:?} length={length} row={i}: {actual} != {expected}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_mask_excludes_future_keys_even_for_a_single_query() -> Result<()> {
+        for (tokens, length, offset) in [(1, 9, 2), (3, 9, 2), (3, 257, 254)] {
+            check_window(&Device::Cpu, DType::F32, tokens, length, offset)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    #[ignore = "requires Vulkan hardware with native kernels; no weights"]
+    fn vulkan_sdpa_and_reference_match_at_cache_boundaries() -> Result<()> {
+        use candle_core::vulkan_backend::shaders;
+        let device = Device::new_vulkan(0)?;
+        assert!(device.as_vulkan_device()?.native_kernels_enabled());
+        for dtype in [DType::F16, DType::F32] {
+            for (tokens, length, offset, fused) in [
+                (1, 9, 8, true),
+                (3, 256, 253, true),
+                (3, 257, 254, false),
+                (1, 9, 2, false),
+            ] {
+                let q = Tensor::zeros((1, 16, tokens, 128), dtype, &device)?;
+                assert_eq!(supports_sdpa(&q, length, true, offset), fused);
+                let before = shaders::sdpa_count();
+                check_window(&device, dtype, tokens, length, offset)?;
+                if fused {
+                    let after = shaders::sdpa_count();
+                    assert!(if dtype == DType::F16 {
+                        after.0 > before.0
+                    } else {
+                        after.1 > before.1
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn head_mapping_and_cached_causal_mask() -> Result<()> {

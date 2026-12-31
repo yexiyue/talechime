@@ -15,12 +15,7 @@ use candle_nn::VarBuilder;
 /// Reference: "Neural Networks Fail to Learn Periodic Functions and How to Fix It"
 /// (<https://arxiv.org/abs/2006.08195>)
 pub struct SnakeBeta {
-    /// Learned frequency parameter (exponentiated before use)
-    alpha: Tensor,
-    /// Learned magnitude parameter (exponentiated before use)
-    beta: Tensor,
-    /// Small constant to prevent division by zero
-    epsilon: f64,
+    op: candle_nn::fused::Snake,
 }
 
 impl SnakeBeta {
@@ -33,11 +28,7 @@ impl SnakeBeta {
         let alpha = vb.get((channels,), "alpha")?;
         let beta = vb.get((channels,), "beta")?;
 
-        Ok(Self {
-            alpha,
-            beta,
-            epsilon: 1e-9,
-        })
+        Self::from_weights(alpha, beta)
     }
 
     /// Create from raw weight tensors.
@@ -45,9 +36,7 @@ impl SnakeBeta {
     /// Alpha and beta should have shape `[channels]`.
     pub fn from_weights(alpha: Tensor, beta: Tensor) -> Result<Self> {
         Ok(Self {
-            alpha,
-            beta,
-            epsilon: 1e-9,
+            op: candle_nn::fused::Snake::from_logs(&alpha.detach(), &beta.detach())?,
         })
     }
 
@@ -56,24 +45,7 @@ impl SnakeBeta {
     /// Input shape: [batch, channels, seq_len]
     /// Output shape: [batch, channels, seq_len]
     pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
-        // Reshape alpha and beta for broadcasting: [channels] -> [1, channels, 1]
-        let alpha = self.alpha.unsqueeze(0)?.unsqueeze(2)?;
-        let beta = self.beta.unsqueeze(0)?.unsqueeze(2)?;
-
-        // Exponentiate parameters
-        let alpha = alpha.exp()?;
-        let beta = beta.exp()?;
-
-        // Compute sin²(alpha * x)
-        let scaled_x = x.broadcast_mul(&alpha)?;
-        let sin_term = scaled_x.sin()?.sqr()?;
-
-        // Compute 1/(beta + epsilon)
-        let inv_beta = (beta + self.epsilon)?.recip()?;
-
-        // x + (1/beta) * sin²(alpha * x)
-        let scaled_sin = sin_term.broadcast_mul(&inv_beta)?;
-        Ok((x + scaled_sin)?)
+        Ok(self.op.forward(x)?)
     }
 }
 

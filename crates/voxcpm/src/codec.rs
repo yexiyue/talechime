@@ -1,6 +1,7 @@
 //! Causal AudioVAE V2. Decoder state holds only receptive fields and overlap tails.
 use crate::weights::Weights;
-use candle_core::{DType, Result, Tensor};
+use candle_core::{Module, Result, Tensor};
+use candle_nn::fused::Snake;
 
 struct Conv {
     weight: Tensor,
@@ -49,12 +50,15 @@ impl Conv {
             );
             all
         };
-        let k = self.weight.dim(2)?;
-        let y = if self.groups == c && self.weight.dim(0)? == c && self.weight.dim(1)? == 1 {
-            let length = (full.dim(2)? - (k - 1) * self.dilation - 1) / self.stride + 1;
-            if self.stride != 1 {
-                candle_core::bail!("strided depthwise convolution is unsupported");
-            }
+        let depthwise = self.groups == c && self.weight.dim(0)? == c && self.weight.dim(1)? == 1;
+        if depthwise && self.stride != 1 {
+            candle_core::bail!("strided depthwise convolution is unsupported");
+        }
+        // Candle dispatches grouped conv1d to the GPU depthwise kernels.
+        // On CPU retain the tap-wise sum instead of splitting every channel.
+        let y = if depthwise && full.device().is_cpu() {
+            let k = self.weight.dim(2)?;
+            let length = full.dim(2)? - (k - 1) * self.dilation;
             let mut y = Tensor::zeros((b, c, length), x.dtype(), x.device())?;
             for i in 0..k {
                 let kernel = self.weight.narrow(2, i, 1)?.reshape((1, c, 1))?;
@@ -117,35 +121,25 @@ impl Upsample {
         (a + shifted)?.broadcast_add(&self.bias.reshape((1, cout, 1))?)
     }
 }
-fn snake(x: &Tensor, alpha: &Tensor) -> Result<Tensor> {
-    let dtype = x.dtype();
-    let f = x.to_dtype(DType::F32)?;
-    let a = alpha.to_dtype(DType::F32)?;
-    (&f + f
-        .broadcast_mul(&a)?
-        .sin()?
-        .sqr()?
-        .broadcast_div(&(&a + 1e-9)?)?)?
-    .to_dtype(dtype)
-}
+
 struct Residual {
-    a: Tensor,
-    b: Tensor,
+    a: Snake,
+    b: Snake,
     depthwise: Conv,
     pointwise: Conv,
 }
 impl Residual {
     fn load(w: &mut Weights, p: &str, c: usize, dilation: usize) -> Result<Self> {
         Ok(Self {
-            a: w.tensor(&format!("{p}.block.0.alpha"))?,
-            b: w.tensor(&format!("{p}.block.2.alpha"))?,
+            a: Snake::new(&w.tensor(&format!("{p}.block.0.alpha"))?)?,
+            b: Snake::new(&w.tensor(&format!("{p}.block.2.alpha"))?)?,
             depthwise: Conv::load(w, &format!("{p}.block.1"), 1, dilation, c, 6 * dilation)?,
             pointwise: Conv::load(w, &format!("{p}.block.3"), 1, 1, 1, 0)?,
         })
     }
     fn forward(&mut self, x: &Tensor) -> Result<Tensor> {
-        let y = self.depthwise.forward(&snake(x, &self.a)?)?;
-        x + self.pointwise.forward(&snake(&y, &self.b)?)?
+        let y = self.depthwise.forward(&self.a.forward(x)?)?;
+        x + self.pointwise.forward(&self.b.forward(&y)?)?
     }
     fn reset(&mut self) {
         self.depthwise.reset();
@@ -154,12 +148,12 @@ impl Residual {
 }
 struct EncoderBlock {
     res: Vec<Residual>,
-    alpha: Tensor,
+    alpha: Snake,
     down: Conv,
 }
 struct DecoderBlock {
     res: Vec<Residual>,
-    alpha: Tensor,
+    alpha: Snake,
     up: Upsample,
     scale: Tensor,
     bias: Tensor,
@@ -171,7 +165,7 @@ pub(crate) struct Codec {
     dec_first: Conv,
     dec_proj: Conv,
     dec: Vec<DecoderBlock>,
-    last_alpha: Tensor,
+    last_alpha: Snake,
     last: Conv,
 }
 impl Codec {
@@ -188,7 +182,7 @@ impl Codec {
                 .collect::<Result<_>>()?;
             enc.push(EncoderBlock {
                 res,
-                alpha: w.tensor(&format!("{p}.block.3.alpha"))?,
+                alpha: Snake::new(&w.tensor(&format!("{p}.block.3.alpha"))?)?,
                 down: Conv::load(w, &format!("{p}.block.4"), s, 1, 1, s)?,
             });
             c *= 2;
@@ -209,7 +203,7 @@ impl Codec {
             let cond = format!("audio_vae.decoder.sr_cond_model.{index}");
             dec.push(DecoderBlock {
                 res,
-                alpha: w.tensor(&format!("{p}.block.0.alpha"))?,
+                alpha: Snake::new(&w.tensor(&format!("{p}.block.0.alpha"))?)?,
                 up: Upsample::load(w, &format!("{p}.block.1"), s)?,
                 scale: w
                     .tensor(&format!("{cond}.scale_embed"))?
@@ -229,7 +223,7 @@ impl Codec {
             dec_first,
             dec_proj,
             dec,
-            last_alpha: w.tensor("audio_vae.decoder.model.8.alpha")?,
+            last_alpha: Snake::new(&w.tensor("audio_vae.decoder.model.8.alpha")?)?,
             last: Conv::load(w, "audio_vae.decoder.model.9", 1, 1, 1, 6)?,
         })
     }
@@ -301,7 +295,7 @@ impl Codec {
             for r in &mut b.res {
                 x = r.forward(&x)?;
             }
-            x = b.down.forward(&snake(&x, &b.alpha)?)?;
+            x = b.down.forward(&b.alpha.forward(&x)?)?;
         }
         self.mu.forward(&x)
     }
@@ -312,18 +306,19 @@ impl Codec {
                 candle_core::bail!("generation cancelled");
             }
             x = x.broadcast_mul(&b.scale)?.broadcast_add(&b.bias)?;
-            x = b.up.forward(&snake(&x, &b.alpha)?)?;
+            x = b.up.forward(&b.alpha.forward(&x)?)?;
             for r in &mut b.res {
                 x = r.forward(&x)?;
             }
         }
-        self.last.forward(&snake(&x, &self.last_alpha)?)?.tanh()
+        self.last.forward(&self.last_alpha.forward(&x)?)?.tanh()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use candle_core::DType;
     fn tensor(fixture: &serde_json::Value, key: &str) -> Tensor {
         let v = &fixture[key];
         let shape: Vec<usize> = serde_json::from_value(v["shape"].clone()).unwrap();
@@ -343,6 +338,29 @@ mod tests {
             assert!((*a - e).abs() <= 1e-5 + 1e-4 * e.abs(), "{a} != {e}");
         }
     }
+    #[test]
+    fn snake_matches_channelwise_periodic_activation() -> Result<()> {
+        let alpha = [0.0f32, 0.375, 2.5];
+        let x = [-2f32, -0.25, 0.0, 0.75, 1.5];
+        let params = Tensor::from_slice(&alpha, (1, 3, 1), &candle_core::Device::Cpu)?;
+        let snake = Snake::new(&params)?;
+        let input = Tensor::from_vec(x.repeat(3), (1, 3, 5), params.device())?;
+        for dtype in [DType::F32, DType::F16] {
+            let y = snake.forward(&input.to_dtype(dtype)?)?;
+            assert_eq!(y.dims(), input.dims());
+            assert_eq!(y.dtype(), dtype);
+            let values = y.to_dtype(DType::F32)?.flatten_all()?.to_vec1::<f32>()?;
+            let tol = if dtype == DType::F16 { 1e-3 } else { 1e-6 };
+            for (channel, a) in values.chunks_exact(x.len()).zip(alpha) {
+                for (&actual, v) in channel.iter().zip(x) {
+                    let expected = v + (v * a).sin().powi(2) / (a + 1e-9);
+                    assert!((actual - expected).abs() < tol, "{actual} != {expected}");
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     #[ignore = "requires explicit local GGUF and captured latents; never downloads"]
     fn real_codec_preserves_full_output_across_patch_boundaries_and_reset() -> anyhow::Result<()> {

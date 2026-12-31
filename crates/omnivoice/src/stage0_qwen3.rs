@@ -110,9 +110,13 @@ impl Stage0Qwen3Mlp {
             candle_nn::linear_no_bias(cfg.hidden_size, cfg.intermediate_size, vb.pp("gate_proj"))?;
         let up =
             candle_nn::linear_no_bias(cfg.hidden_size, cfg.intermediate_size, vb.pp("up_proj"))?;
-        let (gate_proj, up_proj, gate_up_proj) = if vb.device().is_cpu()
-            && vb.dtype() == DType::F32
-            && candle_core::utils::has_accelerate()
+        // Keep the bit-exact split projections for explicit Metal F32 inference.
+        let merge_projections = if vb.device().is_cpu() {
+            vb.dtype() == DType::F32 && candle_core::utils::has_accelerate()
+        } else {
+            !vb.device().is_metal() || vb.dtype() != DType::F32
+        };
+        let (gate_proj, up_proj, gate_up_proj) = if merge_projections
             && matches!(cfg.hidden_act, Activation::Silu)
             && (cfg.hidden_size, cfg.intermediate_size) == (1024, 3072)
             && !gate.weight().is_variable()
@@ -153,6 +157,11 @@ impl Stage0Qwen3Mlp {
 
 impl Module for Stage0Qwen3Mlp {
     fn forward(&self, xs: &Tensor) -> candle_core::Result<Tensor> {
+        if let Some(proj) = &self.gate_up_proj
+            && !xs.device().is_cpu()
+        {
+            return candle_nn::ops::swiglu(&xs.apply(proj)?)?.apply(&self.down_proj);
+        }
         let (lhs, rhs) = if let Some(proj) = &self.gate_up_proj
             && xs.device().is_cpu()
             && xs.dtype() == DType::F32
@@ -247,11 +256,10 @@ impl Stage0Qwen3Attention {
         let k = self.k_proj.forward(xs)?;
         let v = self.v_proj.forward(xs)?;
 
-        let (q, k) = if xs.device().is_metal() {
+        let (q, k) = if !xs.device().is_cpu() {
             // The fused rope kernel for the sequence-first layout reads the
             // layout the projections already produce, so q and k never need a
-            // head-major copy.  The transposed view below is what the
-            // attention kernel reads; it accepts strided q/k/v.
+            // head-major copy until a backend explicitly requires it.
             let q = q.reshape((batch, seq_len, self.num_heads, self.head_dim))?;
             let k = k.reshape((batch, seq_len, self.num_kv_heads, self.head_dim))?;
             let q = apply_rms_norm(&self.q_norm, &q)?;
@@ -309,11 +317,28 @@ impl Stage0Qwen3Attention {
         ))]
         cuda_attribution::capture(&q, &k, &v, attention_mask)?;
         let scale = 1.0f64 / (self.head_dim as f64).sqrt();
-        // The fused SDPA kernel only exists on Metal; CPU keeps the manual
-        // score-matrix path.
-        if q.device().is_metal() {
-            // Metal SDPA maps query heads to KV heads directly for GQA.
+        // CUDA SDPA and the longer-sequence grouped matmuls both need
+        // head-major inputs after sequence-first RoPE.
+        let (q, k, v) = if q.device().is_cuda() {
+            (q.contiguous()?, k.contiguous()?, v.contiguous()?)
+        } else {
+            (q, k, v)
+        };
+        if q.device().is_metal()
+            || (q.device().is_cuda() && k.dim(2)? <= 256 && self.head_dim <= 128)
+        {
             return attention_sdpa(&q, &k, &v, attention_mask, scale as f32);
+        }
+        // Vulkan SDPA also depends on the adapter's storage limits and native
+        // kernel availability. Keep the unfused path on the same device.
+        #[cfg(feature = "vulkan")]
+        if q.device().is_vulkan()
+            && k.dim(2)? <= 256
+            && self.head_dim <= 128
+            && self.head_dim.is_multiple_of(2)
+            && let Ok(context) = attention_sdpa(&q, &k, &v, attention_mask, scale as f32)
+        {
+            return Ok(context);
         }
         if let Some(context) = cuda_grouped_attention(&q, &k, &v, attention_mask, scale)? {
             return Ok(context);
@@ -444,9 +469,9 @@ fn attention_manual(
     Ok(probs.matmul(v)?)
 }
 
-/// Fused attention: one Metal SDPA kernel, no materialised score matrix.
+/// Fused grouped attention without a materialised score matrix.
 ///
-/// The fused kernel reads the mask through its strides and requires
+/// The fused kernels require
 /// `[bs, qheads, qseq, kseq]`; a zero head stride keeps the shared
 /// `[bs, 1, qseq, kseq]` mask without materialising it.
 fn attention_sdpa(
@@ -632,12 +657,10 @@ impl Stage0Qwen3Backbone {
 
 /// RMS norm for the stage0 backbone.
 ///
-/// On Metal the fused kernel is used: it accumulates the sum of squares in
-/// f32 and tracks an f64 host reference as closely as the layer-norm path
-/// (relative RMS 2.9e-4 for both, see the metal tests). Other devices keep
-/// the layer-norm path so f16/bf16 stays HuggingFace compatible.
+/// Use the GPU kernels directly. Low-precision CPU inputs keep the
+/// layer-norm path for HuggingFace compatibility.
 fn apply_rms_norm(norm: &RmsNorm, xs: &Tensor) -> Result<Tensor> {
-    if xs.device().is_metal() || !matches!(xs.dtype(), DType::F16 | DType::BF16) {
+    if !xs.device().is_cpu() || !matches!(xs.dtype(), DType::F16 | DType::BF16) {
         Ok(norm.forward(xs)?)
     } else {
         Ok(norm.forward_diff(xs)?)
