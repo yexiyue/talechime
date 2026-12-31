@@ -16,6 +16,8 @@ pub(crate) struct DecoderState {
     quantized: Option<Tensor>,
     layers: Vec<LayerCache>,
     features: Option<Tensor>,
+    #[cfg(feature = "vulkan")]
+    stage_inputs: Vec<Option<Tensor>>,
 }
 
 #[derive(Clone, Default)]
@@ -73,6 +75,19 @@ impl Decoder12Hz {
         )?;
         let mut hidden = self.transform_incremental(hidden, state)?;
         hidden = self.project_features(&hidden)?;
+        #[cfg(feature = "vulkan")]
+        if codes.device().is_vulkan() && hidden.device().is_cpu() {
+            let pcm = self.vocode_stages(&hidden, &mut state.stage_inputs)?;
+            ensure!(
+                pcm.dim(2)? == count * self.total_upsample(),
+                "codec output length changed"
+            );
+            state.offset = state
+                .offset
+                .checked_add(count)
+                .ok_or_else(|| anyhow::anyhow!("codec position overflow"))?;
+            return Ok(pcm);
+        }
         let (features, context) = with_history(&state.features, &hidden)?;
         #[cfg(all(
             test,
@@ -103,6 +118,46 @@ impl Decoder12Hz {
         Ok(waveform
             .narrow(2, context * upsample, count * upsample)?
             .contiguous()?)
+    }
+
+    // On the CPU decoder paired with Vulkan, cache inputs at their own
+    // sample rate. Replaying ten whole frames through every upsampler
+    // otherwise almost doubles the work for a ten-frame streaming chunk.
+    #[cfg(feature = "vulkan")]
+    fn vocode_stages(
+        &self,
+        features: &Tensor,
+        history: &mut Vec<Option<Tensor>>,
+    ) -> Result<Tensor> {
+        history.resize(
+            self.upsample_stages.len() + self.decoder_blocks.len() + 2,
+            None,
+        );
+        let mut slots = history.iter_mut();
+        let mut x = features.clone();
+        for stage in &self.upsample_stages {
+            let keep = stage
+                .trans_conv
+                .input_context(stage.convnext.input_context(0));
+            x = run_stage(slots.next().unwrap(), &x, keep, |v| stage.forward(v))?;
+        }
+        let init = &self.decoder_init_conv;
+        x = run_stage(slots.next().unwrap(), &x, init.input_context(0), |v| {
+            init.forward(v)
+        })?;
+        for block in &self.decoder_blocks {
+            x = run_stage(slots.next().unwrap(), &x, block.input_context(0), |v| {
+                block.forward(v)
+            })?;
+        }
+        let x = self.final_snake.forward(&x)?;
+        let out = run_stage(
+            slots.next().unwrap(),
+            &x,
+            self.final_conv.input_context(0),
+            |v| self.final_conv.forward(v),
+        )?;
+        Ok(out.clamp(-1f32, 1f32)?)
     }
 
     fn transform_incremental(
@@ -197,6 +252,26 @@ impl Decoder12Hz {
     }
 }
 
+#[cfg(feature = "vulkan")]
+fn run_stage(
+    history: &mut Option<Tensor>,
+    x: &Tensor,
+    keep: usize,
+    forward: impl FnOnce(&Tensor) -> Result<Tensor>,
+) -> Result<Tensor> {
+    let (input, previous) = with_history(history, x)?;
+    let n = input.dim(2)?;
+    let out = forward(&input)?;
+    let len = out.dim(2)?;
+    ensure!(
+        n > 0 && len > 0 && len.is_multiple_of(n),
+        "invalid causal stage length"
+    );
+    let skip = previous * (len / n);
+    *history = Some(tail(&input, keep)?);
+    Ok(out.narrow(2, skip, len - skip)?.contiguous()?)
+}
+
 fn with_history(history: &Option<Tensor>, current: &Tensor) -> Result<(Tensor, usize)> {
     match history {
         Some(history) => Ok((Tensor::cat(&[history, current], 2)?, history.dim(2)?)),
@@ -233,6 +308,33 @@ fn incremental_mask(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    fn stage_history_matches_full_upsampling_at_uneven_boundaries() -> Result<()> {
+        use crate::models::codec::CausalTransConv1d;
+        let cpu = &Device::Cpu;
+        let stage =
+            CausalTransConv1d::from_weights(Tensor::ones((1, 1, 6), DType::F32, cpu)?, None, 3)?;
+        let x = Tensor::arange(0f32, 11., cpu)?.reshape((1, 1, 11))?;
+        let mut history = None;
+        let mut pieces = Vec::new();
+        let keep = stage.input_context(0);
+        for (offset, count) in [(0, 1), (1, 7), (8, 1), (9, 2)] {
+            pieces.push(run_stage(
+                &mut history,
+                &x.narrow(2, offset, count)?,
+                keep,
+                |v| stage.forward(v),
+            )?);
+            assert!(history.as_ref().unwrap().dim(2)? <= keep);
+        }
+        assert_eq!(
+            Tensor::cat(&pieces, 2)?.to_vec3::<f32>()?,
+            stage.forward(&x)?.to_vec3::<f32>()?
+        );
+        Ok(())
+    }
 
     #[test]
     fn cached_attention_mask_matches_full_window_after_eviction() -> Result<()> {

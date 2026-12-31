@@ -315,9 +315,17 @@ impl Attention {
         let attn_output = if use_sdpa && attention_mask.is_none() {
             // GQA with one KV copy per group.
             // Layout: [B, H, S, D] — already in this form after transpose.
-            let q = q.contiguous()?;
-            let k = k.contiguous()?;
-            let v = v.contiguous()?;
+            // Native Vulkan SDPA indexes the head and sequence strides directly.
+            // Keep the prefix views of preallocated caches across decode steps.
+            #[cfg(feature = "vulkan")]
+            let strided = q.device().is_vulkan();
+            #[cfg(not(feature = "vulkan"))]
+            let strided = false;
+            let (q, k, v) = if strided {
+                (q, k, v)
+            } else {
+                (q.contiguous()?, k.contiguous()?, v.contiguous()?)
+            };
             let attn_output = candle_nn::ops::sdpa(
                 &q,
                 &k,
