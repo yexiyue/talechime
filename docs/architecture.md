@@ -242,7 +242,7 @@ Rust 宿主可创建新的 `tokio::sync::watch::channel(TransferSnapshot::new())
 
 每文件尝试按 `attempt` 区分。`baseline` 是本次初值，`covered` 为去重覆盖，`durable` 为已同步前缀之和，`verified` 为校验读取量。只对新增长估速。HTTP 的 `network` 统计响应数据，Xet 读取每个文件尝试独享的 xet-data 会话传输载荷。建会话前为 None，已开始且尚无接收为零。载荷可压缩，不能推算文件百分比。重建超时、网络超时、无效响应、摘要失败和本地写入失败分别处理。丢弃 future 后检查原客户端 `checkpoint_failed()`，完成后重新盘点。详见[实测及版本](knowledge/hf-hub-fork.md)。
 
-`Downloads` 在适配器共享层内使用注册表依赖 `hf-hub-multi =0.1.0`，默认 `DownloadTransport::Auto`：元数据声明 Xet 时优先使用，端点不支持或网络失败时回退 HTTP；调用方也可显式选择 Http 或 Xet。网络客户端和缓存布局不进入宿主协议。回调、最新进度转发、范围调度和请求超时分别管理；UI 背压不传播到网络读取。
+`Downloads` 在适配器共享层内使用注册表依赖 `hf-hub-multi =0.1.1`，默认 `DownloadTransport::Auto`：元数据声明 Xet 时优先使用，端点不支持或网络失败时回退 HTTP；调用方也可显式选择 Http 或 Xet。网络客户端和缓存布局不进入宿主协议。回调、最新进度转发、范围调度和请求超时分别管理；UI 背压不传播到网络读取。
 
 [下载客户端来源与验证](knowledge/hf-hub-fork.md)记录上游基线和可选传输能力。最初选择 HTTP 的诊断依据是同一真实 MOSS Realtime 权重的对照：Xet 120 秒文件重建进度为零并曾记录 CDN TLS 握手 EOF（进一步确认此时仍有网络接收，见[诊断记录](records/downloads/xet-mirror-diagnosis-2026-11-05.md)）；HTTP 120 秒收到约 6.9 MB，续传累计约 58.6 MB。此证据只说明当前链路上的故障边界，不证明完整模型下载或模型推理通过。宿主速度/ETA 归宿主聚合层，此库继续输出真实资源字节。
 

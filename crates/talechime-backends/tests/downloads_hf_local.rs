@@ -160,13 +160,17 @@ async fn gateway_failure_is_reported_as_network_error() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
         when.path_includes(format!("/{REVISION}/{FILENAME}"));
-        then.status(502);
+        then.status(502).body("private-response");
     });
     let root = tempfile::tempdir().unwrap();
     let error = downloads(&server.base_url(), root.path().join("hf-cache"))
         .ensure_resource(resource(), bridge("test/model.bin", 13))
         .await
         .unwrap_err();
+    let message = format!("{error:#}");
+    for private in [&server.base_url(), "private-response", REVISION, FILENAME] {
+        assert!(!message.contains(private));
+    }
     assert!(matches!(
         error.downcast_ref::<DownloadFailure>(),
         Some(DownloadFailure::Network(_))

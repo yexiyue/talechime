@@ -64,7 +64,6 @@ impl Default for DownloadConfig {
 impl std::fmt::Debug for DownloadConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DownloadConfig")
-            .field("cache_dir", &self.cache_dir)
             .field("endpoint_configured", &self.endpoint.is_some())
             .field("token_configured", &self.token.is_some())
             .finish()
@@ -139,7 +138,8 @@ pub struct HubResource<'a> {
 
 fn resource_verified(
     path: &Path,
-    resource: HubResource<'_>,
+    size: u64,
+    sha256: &str,
     check: &impl Fn() -> anyhow::Result<()>,
 ) -> anyhow::Result<bool> {
     check()?;
@@ -148,7 +148,7 @@ fn resource_verified(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error.into()),
     };
-    if !metadata.is_file() || metadata.len() != resource.size {
+    if !metadata.is_file() || metadata.len() != size {
         return Ok(false);
     }
     let mut file = std::fs::File::open(path)?;
@@ -162,7 +162,7 @@ fn resource_verified(
         }
         hash.update(&buffer[..count]);
     }
-    Ok(hex::encode(hash.finalize()) == resource.sha256)
+    Ok(hex::encode(hash.finalize()) == sha256)
 }
 
 impl std::fmt::Debug for Downloads {
@@ -277,7 +277,7 @@ impl Downloads {
         else {
             return Ok(None);
         };
-        Ok(resource_verified(&path, resource, &check)?.then_some(path))
+        Ok(resource_verified(&path, resource.size, resource.sha256, &check)?.then_some(path))
     }
 
     /// Return the verified Hub blob, refreshing a corrupt cached copy if needed.
@@ -412,12 +412,7 @@ impl Downloads {
                     })
                     .await
                     .map_err(|error| {
-                        download_error(
-                            resource.repo,
-                            resource.revision,
-                            resource.filename,
-                            classify(error),
-                        )
+                        anyhow::Error::new(classify(error)).context("download failed")
                     })?;
                 Ok(())
             })
@@ -429,14 +424,7 @@ async fn verify_resource_async(path: PathBuf, resource: HubResource<'_>) -> anyh
     let size = resource.size;
     let sha256 = resource.sha256.to_owned();
     crate::resource_worker::run(move |control| {
-        let resource = HubResource {
-            repo: "",
-            revision: "",
-            filename: "",
-            size,
-            sha256: &sha256,
-        };
-        resource_verified(&path, resource, &|| control.check())
+        resource_verified(&path, size, &sha256, &|| control.check())
     })
     .await
 }
@@ -502,35 +490,29 @@ fn classify(error: hf_hub::HFError) -> DownloadFailure {
             DownloadFailure::NotFound("file".into())
         }
         HFError::AuthRequired { .. } | HFError::Forbidden { .. } => {
-            DownloadFailure::Auth(error.to_string())
+            DownloadFailure::Auth("access denied".into())
         }
         HFError::RateLimited { .. } => DownloadFailure::RateLimited,
         HFError::RepoNotFound { .. }
         | HFError::RevisionNotFound { .. }
         | HFError::EntryNotFound { .. }
-        | HFError::BucketNotFound { .. } => DownloadFailure::NotFound(error.to_string()),
+        | HFError::BucketNotFound { .. } => DownloadFailure::NotFound("resource".into()),
         HFError::LocalEntryNotFound { .. }
         | HFError::CacheLockTimeout { .. }
-        | HFError::CacheNotEnabled => DownloadFailure::Cache(error.to_string()),
-        HFError::Request { source, .. } => DownloadFailure::Network(source.to_string()),
-        HFError::Xet { source, .. } => DownloadFailure::Network(source.to_string()),
+        | HFError::CacheNotEnabled => DownloadFailure::Cache("cache unavailable".into()),
+        HFError::Request { .. } => DownloadFailure::Network("request".into()),
+        HFError::Xet { .. } => DownloadFailure::Network("xet".into()),
         HFError::Http { ref context }
             if context.status.is_server_error() || context.status.as_u16() == 408 =>
         {
-            DownloadFailure::Network(error.to_string())
+            DownloadFailure::Network(format!("HTTP {}", context.status.as_u16()))
         }
-        HFError::Io(source) => DownloadFailure::Disk(source.to_string()),
-        other => DownloadFailure::Other(other.to_string()),
+        HFError::Io(source) => DownloadFailure::Disk(source.kind().to_string()),
+        HFError::Http { context } => {
+            DownloadFailure::Other(format!("HTTP {}", context.status.as_u16()))
+        }
+        _ => DownloadFailure::Other("hub error".into()),
     }
-}
-
-fn download_error(
-    repo: &str,
-    revision: &str,
-    filename: &str,
-    failure: DownloadFailure,
-) -> anyhow::Error {
-    anyhow::Error::new(failure).context(format!("download failed for {repo}@{revision}/{filename}"))
 }
 
 fn split_repo(repo: &str) -> anyhow::Result<(&str, &str)> {

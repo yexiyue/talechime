@@ -2,7 +2,9 @@
 
 ## 2026-12-31 独立包
 
-当前开发版与桌面宿主固定 [hf-hub-multi 0.1.0](https://crates.io/crates/hf-hub-multi/0.1.0)，保留 `hf_hub` 导入和 `rustls-tls` 特性。两个锁文件都解析 hf-xet 和 xet-data 1.8.2。[源码](https://github.com/yexiyue/hf-hub-multi/tree/v0.1.0)合并官方 90ecc8b 与原补丁 578450c。新版本由独立仓库的 [标签 CI](https://github.com/yexiyue/hf-hub-multi/actions/runs/52916010674) 发布。旧 Git 版本和发布约束见下方历史记录。
+当前开发版与桌面宿主固定 [hf-hub-multi 0.1.1](https://crates.io/crates/hf-hub-multi/0.1.1)，保留 `hf_hub` 导入和 `rustls-tls` 特性。两个锁文件都解析 hf-xet 和 xet-data 1.8.2。[源码](https://github.com/yexiyue/hf-hub-multi/tree/v0.1.0)合并官方 90ecc8b 与原补丁 578450c。新版本由独立仓库的 [标签 CI](https://github.com/yexiyue/hf-hub-multi/actions/runs/52916010674) 发布。旧 Git 版本和发布约束见下方历史记录。
+
+2026-12-31，桌面原生回环限流验收发现重试日志打印完整请求地址。0.1.1 的下载重试、断点和 Xet 会话替换日志去除 URL、路径与原始错误。SDK 同时在 [下载错误映射](../../crates/talechime-backends/src/downloads.rs) 保留分类、HTTP 状态或 I/O 类型，避免把响应正文及地址转交宿主。用 [502 回环测试](../../crates/talechime-backends/tests/downloads_hf_local.rs) 检查错误链。
 
 通用库负责匿名来源解析、样本竞速、恢复和最终校验。SDK 持有平台与 Git 对象映射，宿主控制开关。带凭据的调用不参与候选竞争。直链接口留给明确提供地址的应用，SDK 内置清单仍只包含三家平台。校验本地 blob 时不再请求主源。此变更不发布 SDK 或桌面应用。
 

@@ -25,7 +25,7 @@
 | [TTS 后端官方能力差异初审](plans/tts-backend-parity-audit-2026-11-11.md) | 七类后端的多语言、文本处理、公开能力与验收缺口；静态初审和后续验证顺序 |
 | [原生文本资源经验](lessons/native-text-resources-2026-11-11.md) | FST 严格代价比较、跨卷输入物化；官方文本 fixtures 与离线准备验证边界 |
 | [固定后端能力验收](../records/tts-core/official-backend-parity-2026-11-11.md) | 本轮本机 285 项官方输入/真实矩阵已交付，CUDA 延期；合成条件、产品策略及历史数值/听验失败单列 |
-| [hf-hub-multi 与下载能力](hf-hub-fork.md) | 注册表 0.1.0、固定权重三平台选源和续传、历史 Git 来源、HTTP/Xet 传输、断点语义、2026-12-31 固定文件传输、Git 对象表、独立传输载荷、跨进程回环续传、三平台 fork 验收与真实权重抽样、SDK 发布限制；上游状态需在再次使用时核验 |
+| [hf-hub-multi 与下载能力](hf-hub-fork.md) | 注册表 0.1.1、固定权重三平台选源和续传、历史 Git 来源、HTTP/Xet 传输、断点语义、2026-12-31 固定文件传输、Git 对象表、独立传输载荷、跨进程回环续传、三平台 fork 验收与真实权重抽样、SDK 发布限制；上游状态需在再次使用时核验 |
 | [Hub 资源完整性摘要](lessons/hub-resource-integrity-2026-11-12.md) | 固定 revision 的 LFS 和 Git 文件摘要来源，保留 11 月引入校验时的范围 |
 | [直接读取 Hub 缓存的阶段验证](../records/resources/hf-cache-direct-2026-11-12.md) | 11 月 Qwen、MOSS Nano、Kokoro 的 macOS CPU 离线合成与分离加载验证 |
 | [公开模型仓库整理](../records/resources/hf-reorganization-2026-12-19.md) | 12 月 19 日按后端和共享组件调整目录，核验 62 个文件及三个清单。Kokoro、CosyVoice3 在 macOS CPU 合成，IndexTTS 仅验资源 |
