@@ -6,6 +6,8 @@
 
 [RTX 5070 矩阵计算与同步复测](../records/tts-core/rtx5070-vulkan-sync-2026-12-31.md)补充第二轮正式对照、分块回写和音质差异。
 
+[RTX 5070 协作矩阵与显存常驻复测](../records/tts-core/rtx5070-vulkan-coop-2026-12-31.md)记录三组矩阵基准、量化管线回退和三款模型的实时性与音质。
+
 [对白提取的对齐与内存](decisions/dialogue-isolation.md)记录 Bandit v2 分块、输出轴顺序和真实验证边界。
 
 
