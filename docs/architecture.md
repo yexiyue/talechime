@@ -234,9 +234,17 @@ core 保留 `Playback`、配置、检查点和有界暂存。facade 的 `playbac
 
 ### 模型下载传输边界
 
-`Downloads` 在适配器共享层内消费固定 revision 的 hf-hub fork，默认 `DownloadTransport::Auto`：元数据声明 Xet 时优先使用，端点不支持或网络失败时回退 HTTP；调用方也可显式选择 Http 或 Xet。网络客户端和缓存布局不进入宿主协议。回调、最新进度转发、范围调度和请求超时分别管理；UI 背压不传播到网络读取。
+开发版的语音、设计与宿主固定清单统一返回 `ResourcePlan`。首次确认保存 `plan.missing_identities()`，切源后重算计划，须核对模型、目录和新集合是已确认集合的子集。标识包含清单批次、逻辑名、仓库、提交、文件名、长度和摘要。相同字节数不能代替集合比较。
 
-上游 hf-hub 1.0.0 自动选择 Xet、没有单文件关闭开关；当前使用独立 fork 的固定 Git revision，范围和发布限制见 [hf-hub 来源](knowledge/hf-hub-fork.md)。最初选择 HTTP 的诊断依据是同一真实 MOSS Realtime 权重的对照：Xet 120 秒文件重建进度为零并曾记录 CDN TLS 握手 EOF（进一步确认此时仍有网络接收，见[诊断记录](records/downloads/xet-mirror-diagnosis-2026-11-05.md)）；HTTP 120 秒收到约 6.9 MB，续传累计约 58.6 MB。此证据只说明当前链路上的故障边界，不证明完整模型下载或模型推理通过。宿主速度/ETA 归宿主聚合层，此库继续输出真实资源字节。
+选择来源与同路径 HTTP 兼容分别控制。宿主对允许多来源的计划调用 `plan.with_automatic_weight_sources(true)`，默认关闭。指定 token 或 Xet 模式会抑制平台访问。单源自定义配置及宿主的限流备用计划应保持关闭。命中[固定权重表](../crates/talechime-backends/src/downloads/platforms.json)的缺失文件才会请求平台。平台不改变计划、缓存路径或用户选择的主源。每次换源更新 `attempt` 和 `baseline`，`TransferUpdate.platform` 为 ModelScope、GitCode、Modelers 或空，空值也可能代表缓存命中。SDK 不传出临时地址。
+
+Rust 宿主可创建新的 `tokio::sync::watch::channel(TransferSnapshot::new())`，将发送端交给 `plan.prepare_observed(allow_plain_http, tx)`，并行消费接收端。每次读取用 `rx.borrow_and_update().clone()`，及时释放借用后再等待或更新 UI。仅对显式匿名的自定义固定地址开启兼容，路径为 `{base}/{owner}/{repo}/resolve/{revision}/{filename}`。普通文件不需 Hub 专有头，不能跨源跳转。完整性校验先于共享发布。原有 `prepare(tx)`、ModelProgress 与 JSON Lines v7 保持原接口。
+
+每文件尝试按 `attempt` 区分。`baseline` 是本次初值，`covered` 为去重覆盖，`durable` 为已同步前缀之和，`verified` 为校验读取量。只对新增长估速。HTTP 的 `network` 统计响应数据，Xet 读取每个文件尝试独享的 xet-data 会话传输载荷。建会话前为 None，已开始且尚无接收为零。载荷可压缩，不能推算文件百分比。重建超时、网络超时、无效响应、摘要失败和本地写入失败分别处理。丢弃 future 后检查原客户端 `checkpoint_failed()`，完成后重新盘点。详见[实测及版本](knowledge/hf-hub-fork.md)。
+
+`Downloads` 在适配器共享层内使用注册表依赖 `hf-hub-multi =0.1.0`，默认 `DownloadTransport::Auto`：元数据声明 Xet 时优先使用，端点不支持或网络失败时回退 HTTP；调用方也可显式选择 Http 或 Xet。网络客户端和缓存布局不进入宿主协议。回调、最新进度转发、范围调度和请求超时分别管理；UI 背压不传播到网络读取。
+
+[下载客户端来源与验证](knowledge/hf-hub-fork.md)记录上游基线和可选传输能力。最初选择 HTTP 的诊断依据是同一真实 MOSS Realtime 权重的对照：Xet 120 秒文件重建进度为零并曾记录 CDN TLS 握手 EOF（进一步确认此时仍有网络接收，见[诊断记录](records/downloads/xet-mirror-diagnosis-2026-11-05.md)）；HTTP 120 秒收到约 6.9 MB，续传累计约 58.6 MB。此证据只说明当前链路上的故障边界，不证明完整模型下载或模型推理通过。宿主速度/ETA 归宿主聚合层，此库继续输出真实资源字节。
 
 资源准备最多并行两个文件，每文件默认两个缺失范围任务、进程共享四个执行槽；Xet 在范围内使用官方自适应块并发。HTTP 与 Xet 共用 4 MiB 断点，乱序块按实际偏移写入，仅记录每片已确认的连续前缀；未补齐的离散片段允许重新请求。旧临时文件没有断点标记时不按长度推断进度。
 

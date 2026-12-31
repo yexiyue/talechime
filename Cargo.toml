@@ -76,7 +76,7 @@ rodio = { version = "0.23.0", default-features = false, features = ["playback", 
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 # HF Hub 下载客户端：缓存、端点与可选凭据由宿主显式传入，
 # 不继承 builder 的隐式环境配置；见 crates/talechime-backends/src/downloads.rs。
-hf-hub = { package = "talechime-hf-hub", git = "https://github.com/yexiyue/hf-hub", rev = "91915bf8fc5b394352411ef6d839759d369e3f41", version = "=1.0.1", default-features = false, features = ["rustls-tls"] }
+hf-hub = { package = "hf-hub-multi", version = "=0.1.0", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_bytes = "0.11.19"

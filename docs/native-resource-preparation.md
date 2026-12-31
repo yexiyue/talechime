@@ -2,6 +2,25 @@
 
 当前工作区使用固定仓库、commit、文件名、大小和 SHA-256 盘点共享 Hugging Face 缓存，并直接加载已验证文件。缺失或损坏时调用统一下载接口，不在用户机器转换模型或组装模型目录。Kokoro、CosyVoice3、IndexTTS、MOSS、Qwen、VoxCPM、OmniVoice 及识别资源分别使用编译时清单；模型可以跨仓库引用文件。
 
+开发版 Rust 宿主在确认后可用独立观察通道。每次计划使用新通道，接收端及时释放快照借用。若用户允许平台访问，可在调用 `prepare_observed` 前对原计划调用 `with_automatic_weight_sources(true)`。这不改变同路径 HTTP 兼容开关。无映射文件继续用主源，完整规则见[传输边界](architecture.md#模型下载传输边界)。
+
+```rust,no_run
+# async fn observed(plan: talechime::ResourcePlan, anonymous_static_source: bool) -> anyhow::Result<()> {
+let (tx, mut rx) = tokio::sync::watch::channel(talechime::TransferSnapshot::new());
+let observe = async {
+    while rx.changed().await.is_ok() {
+        let files = rx.borrow_and_update().clone();
+        for (name, update) in files {
+            // 按 attempt 重置估速，暂停只保留 durable。
+            let _ = (name, update.attempt, update.covered, update.durable);
+        }
+    }
+};
+let (result, ()) = tokio::join!(plan.prepare_observed(anonymous_static_source, tx), observe);
+result
+# }
+```
+
 以下示意库调用；异步模型对象及推理对象须留在其 owner 线程：
 
 ```rust,no_run

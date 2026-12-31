@@ -1,0 +1,682 @@
+[
+  {
+    "repo": "DennisHuang648/VoxCPM2-GGUF",
+    "revision": "169f64d8b98bbaab1761e4ca3a83e6af653456cc",
+    "filename": "VoxCPM2-Acoustic-F16.gguf",
+    "size": 1825096352,
+    "sha256": "5bde898488ad635ff55d24da53543768fa33d5e5cdc538ce190e5ef831038e85",
+    "sample_sha256": "d0bde6a4ee04f264b186b1ca9d7a77048871a320da23804204fdbd6877cb7600",
+    "routes": [
+      {
+        "platform": "GitCode",
+        "repo": "DennisHuang648/VoxCPM2-GGUF",
+        "revision": "169f64d8b98bbaab1761e4ca3a83e6af653456cc",
+        "filename": "VoxCPM2-Acoustic-F16.gguf"
+      }
+    ]
+  },
+  {
+    "repo": "DennisHuang648/VoxCPM2-GGUF",
+    "revision": "169f64d8b98bbaab1761e4ca3a83e6af653456cc",
+    "filename": "VoxCPM2-BaseLM-Q8_0.gguf",
+    "size": 1727309920,
+    "sha256": "0113177abd11303503bf0b705e1613ec5f0a8508cc74a7dfd0f99312b962a962",
+    "sample_sha256": "4cad5cec5a94d62e6ecc1e72f4815432c92144c753f5eeae4bcf8108c1cc0917",
+    "routes": [
+      {
+        "platform": "GitCode",
+        "repo": "DennisHuang648/VoxCPM2-GGUF",
+        "revision": "169f64d8b98bbaab1761e4ca3a83e6af653456cc",
+        "filename": "VoxCPM2-BaseLM-Q8_0.gguf"
+      }
+    ]
+  },
+  {
+    "repo": "IndexTeam/IndexTTS-2.5",
+    "revision": "c39ce5ba981572cb187443877ff559dfb246ce63",
+    "filename": "qwen0.6bemo4-merge/model.safetensors",
+    "size": 1192135096,
+    "sha256": "11293257a8df593c154a8ecd5fc039f3076de35411e35f06d41b471e136f6641",
+    "sample_sha256": "36b5e84c391c9740b625a5226f424d4fbedf95507d9f3e400819fbeec7f7565b",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "IndexTeam/IndexTTS-2.5",
+        "revision": "0b328234ba044f491e35f103f2d3b8ecfd90efe1",
+        "filename": "qwen0.6bemo4-merge/model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "IndexTeam/IndexTTS-2.5",
+        "revision": "c39ce5ba981572cb187443877ff559dfb246ce63",
+        "filename": "qwen0.6bemo4-merge/model.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "IndexTeam/IndexTTS-2.5",
+        "revision": "6fec8c11053ed8e6e66f956abb138a0856d9a0c9",
+        "filename": "qwen0.6bemo4-merge/model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer",
+    "revision": "3cd226ba2947efa357ef453bcad111b6eafba782",
+    "filename": "model-00001-of-00002.safetensors",
+    "size": 4998259168,
+    "sha256": "037f441ed30a0ab59f6049de83b824a1b3bd6feb7dbd46c3fbca41fc2f649f28",
+    "sample_sha256": "ffdf8c0ec456a3bd8e00603490b52cf50824ebd599bcc402dbefe8130fca8e9a",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "openmoss/MOSS-Audio-Tokenizer",
+        "revision": "d8ec39a98954fde962b16a2f0ec22666c04094d0",
+        "filename": "model-00001-of-00002.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer",
+        "revision": "3cd226ba2947efa357ef453bcad111b6eafba782",
+        "filename": "model-00001-of-00002.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer",
+        "revision": "0a25b152db9300b029fd37773294f83a178322fc",
+        "filename": "model-00001-of-00002.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer",
+    "revision": "3cd226ba2947efa357ef453bcad111b6eafba782",
+    "filename": "model-00002-of-00002.safetensors",
+    "size": 2100202560,
+    "sha256": "a187d73d2cda1c2d0676586d9d03c09c0a5813450266af32029c871493fc9582",
+    "sample_sha256": "25d285fffdeeaa304c6fae2c534658bd3960a742b46fb99b721afa548778b3cf",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "openmoss/MOSS-Audio-Tokenizer",
+        "revision": "d8ec39a98954fde962b16a2f0ec22666c04094d0",
+        "filename": "model-00002-of-00002.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer",
+        "revision": "3cd226ba2947efa357ef453bcad111b6eafba782",
+        "filename": "model-00002-of-00002.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer",
+        "revision": "0a25b152db9300b029fd37773294f83a178322fc",
+        "filename": "model-00002-of-00002.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano",
+    "revision": "6aa02b01e445cc585582cf0ba480bc3ea6c8dd68",
+    "filename": "model-00001-of-00001.safetensors",
+    "size": 87922568,
+    "sha256": "34d9880d805eecb21bde975202b1c256dbd0eb98c8680b9d3aeffd2bc6ac2f67",
+    "sample_sha256": "bb613e30a99d43c4e750d8ecf11e6a37da0612bb114522fcf9f135fa1d9e07c3",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "openmoss/MOSS-Audio-Tokenizer-Nano",
+        "revision": "69915402104d7b86c89867be84e677bc173d5714",
+        "filename": "model-00001-of-00001.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano",
+        "revision": "6aa02b01e445cc585582cf0ba480bc3ea6c8dd68",
+        "filename": "model-00001-of-00001.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano",
+        "revision": "c27915992c6a61e192c9468078e86e2ab1bdbec6",
+        "filename": "model-00001-of-00001.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "OpenMOSS-Team/MOSS-TTS-Nano-100M",
+    "revision": "44502f80dbf9743528fa921cc544d662c685ebec",
+    "filename": "pytorch_model.bin",
+    "size": 234693095,
+    "sha256": "24003f2f11ac8a2cbf70514db2d8f1c02fb451aa6b3c0bffc9da09f31cd7caa5",
+    "sample_sha256": "828ddea4a484920403a1f96002c4023a549886c96fc9b79dd7f7d1a6cd2050ef",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "openmoss/MOSS-TTS-Nano-100M",
+        "revision": "0876fca4964b5e413d456478b0e4578272d6bfb0",
+        "filename": "pytorch_model.bin"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "OpenMOSS-Team/MOSS-TTS-Nano-100M",
+        "revision": "06763950eac213fec40672af7aed85b025716a59",
+        "filename": "pytorch_model.bin"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "OpenMOSS-Team/MOSS-TTS-Nano-100M",
+        "revision": "8caf155fb015e8d866a0eb14e60042799746f7e6",
+        "filename": "pytorch_model.bin"
+      }
+    ]
+  },
+  {
+    "repo": "OpenMOSS-Team/MOSS-TTS-Realtime",
+    "revision": "75682787d8e2fcc73faca37ba2931453ca9c4022",
+    "filename": "model.safetensors",
+    "size": 4663931664,
+    "sha256": "13a7a2a0322fe63984ff982a042373a41f707d95df5963233eff40e068a070d4",
+    "sample_sha256": "a0a8bf6b6d686158629b7943191088ef554549c43a888b0d3d0f8f952b46bf9c",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "openmoss/MOSS-TTS-Realtime",
+        "revision": "896846eaf66fc051135b66dbc2ae91b301c0bd1a",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "OpenMOSS-Team/MOSS-TTS-Realtime",
+        "revision": "42e27c5722254347ee2f0fc72bc9ef35fa14cc6f",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "OpenMOSS-Team/MOSS-TTS-Realtime",
+        "revision": "d38302657fdfa5a160ccf4d0127e60ea4ea65f9c",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "OpenMOSS-Team/MOSS-VoiceGenerator",
+    "revision": "97521ec2b6f3ec5026ac1f5751f8fc302d82c2d4",
+    "filename": "model.safetensors",
+    "size": 4228278872,
+    "sha256": "dbe345257ff9f6cc84195bed830a268b39d5e0b728ff3ba90e715150a49b16d4",
+    "sample_sha256": "e5fda89d1c949923d3e757eec8bb7f9af11f29f01f451e4f064d75c79ca86fc5",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "openmoss/MOSS-VoiceGenerator",
+        "revision": "2cf2adf693d0fc4bfea683492ce8cded8b0c860d",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "OpenMOSS-Team/MOSS-VoiceGenerator",
+        "revision": "702ec467e43d4eb8c1ab48acc1de2f4c6455305c",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "OpenMOSS-Team/MOSS-VoiceGenerator",
+        "revision": "45e26b98289d197c6ebb6b11f72c9b201c787df5",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-ASR-0.6B-hf",
+    "revision": "7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c",
+    "filename": "model.safetensors",
+    "size": 1564928088,
+    "sha256": "d3f212dd20abecd315d830bc54ae3865e56ebfc3276484e57b771288ba27fd35",
+    "sample_sha256": "5f15171896c5ef97eaa31dfc1d2b91a5f3618879eff110a899686930359bb433",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-ASR-0.6B-hf",
+        "revision": "005b749cd1566dc579fe0238316087e2fc1945c0",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-ASR-0.6B-hf",
+        "revision": "7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+    "revision": "5d83992436eae1d760afd27aff78a71d676296fc",
+    "filename": "model.safetensors",
+    "size": 1829344272,
+    "sha256": "180b3b10eb1c9f1b4db7806d5475bae3071c0243c299d49926bab1da3b6946f6",
+    "sample_sha256": "5d54c2c3224cbd291b3aa872d041df189d9deb68428993e828568abd0c703e90",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+        "revision": "fda1995a3162ad0488393cc366b82ca59c91c08e",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+        "revision": "5d83992436eae1d760afd27aff78a71d676296fc",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+    "revision": "5d83992436eae1d760afd27aff78a71d676296fc",
+    "filename": "speech_tokenizer/model.safetensors",
+    "size": 682293092,
+    "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+    "sample_sha256": "d411674458e640abdd6f3c22bfa2e98a9796c0c3f57325a6668fd656988a8a06",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+        "revision": "fda1995a3162ad0488393cc366b82ca59c91c08e",
+        "filename": "speech_tokenizer/model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+        "revision": "5d83992436eae1d760afd27aff78a71d676296fc",
+        "filename": "speech_tokenizer/model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+    "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+    "filename": "model.safetensors",
+    "size": 1811626576,
+    "sha256": "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb",
+    "sample_sha256": "52fbd8e9d05fc9e4b525e08897941d71716efd4fd1ceaca6a9e8bd1d62eb3027",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        "revision": "70b274883e68023af521a9199603192d58ccdd3f",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+    "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+    "filename": "speech_tokenizer/model.safetensors",
+    "size": 682293092,
+    "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+    "sample_sha256": "d411674458e640abdd6f3c22bfa2e98a9796c0c3f57325a6668fd656988a8a06",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        "revision": "70b274883e68023af521a9199603192d58ccdd3f",
+        "filename": "speech_tokenizer/model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+        "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+        "filename": "speech_tokenizer/model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "revision": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "filename": "model.safetensors",
+    "size": 3857413744,
+    "sha256": "38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c",
+    "sample_sha256": "065b003d48bfb125edf1fb6bf72f52f32a46b33c97a69582371b18adf204b458",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+        "revision": "dfb4a462f62f8f831ff0ffabf31189fc9d4344fd",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+        "revision": "fd4b254389122332181a7c3db7f27e918eec64e3",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "revision": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "filename": "speech_tokenizer/model.safetensors",
+    "size": 682293092,
+    "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+    "sample_sha256": "d411674458e640abdd6f3c22bfa2e98a9796c0c3f57325a6668fd656988a8a06",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+        "revision": "dfb4a462f62f8f831ff0ffabf31189fc9d4344fd",
+        "filename": "speech_tokenizer/model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+        "revision": "fd4b254389122332181a7c3db7f27e918eec64e3",
+        "filename": "speech_tokenizer/model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "revision": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "filename": "model.safetensors",
+    "size": 3833402552,
+    "sha256": "38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137",
+    "sample_sha256": "b9e1c18b58053848e17addc1d032df7fcec52dd1f26ef9014f9a12b53f71d6c7",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        "revision": "54dfa57e196341bfa4994c97ad1f0f874964eeab",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        "revision": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "revision": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "filename": "speech_tokenizer/model.safetensors",
+    "size": 682293092,
+    "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+    "sample_sha256": "d411674458e640abdd6f3c22bfa2e98a9796c0c3f57325a6668fd656988a8a06",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        "revision": "54dfa57e196341bfa4994c97ad1f0f874964eeab",
+        "filename": "speech_tokenizer/model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        "revision": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+        "filename": "speech_tokenizer/model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+    "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+    "filename": "model.safetensors",
+    "size": 3833402552,
+    "sha256": "391e8db219f292c515297cdceeb43e4eae67cdde35fa57e79a6a8a532fca0522",
+    "sample_sha256": "a14e00f5dec850d4c40dc9c2e175197f707427a0226d496a14ac2437ae863b87",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        "revision": "8dd530dbed7fda907a15ac48d7f78742cc90a065",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+    "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+    "filename": "speech_tokenizer/model.safetensors",
+    "size": 682293092,
+    "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+    "sample_sha256": "d411674458e640abdd6f3c22bfa2e98a9796c0c3f57325a6668fd656988a8a06",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        "revision": "8dd530dbed7fda907a15ac48d7f78742cc90a065",
+        "filename": "speech_tokenizer/model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+        "filename": "speech_tokenizer/model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+    "revision": "2365baeacb507f821a0c8120fcee3d484dba7a07",
+    "filename": "model.int8.onnx",
+    "size": 239233841,
+    "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+    "sample_sha256": "40c0820b1b77b3bf040b2f8c76905d6214ccb9454eea3b164b6b1d4046d3b981",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "burgess123/sherpa-onnx-SenseVoice-Small-onnx",
+        "revision": "463f5fb39a72fe2d85039a9b9fb87309271721ff",
+        "filename": "model.int8.onnx"
+      }
+    ]
+  },
+  {
+    "repo": "facebook/w2v-bert-2.0",
+    "revision": "da985ba0987f70aaeb84a80f2851cfac8c697a7b",
+    "filename": "model.safetensors",
+    "size": 2322063736,
+    "sha256": "eb890c9660ed6e3414b6812e27257b8ce5454365d5490d3ad581ea60b93be043",
+    "sample_sha256": "3b361a759bae39c1ac1365d5cf76c35d7be7065e14b46d8d70f3356158790f38",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "facebook/w2v-bert-2.0",
+        "revision": "68cfcc9e237812bb3a1793199bec79f7cb85b96e",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "facebook/w2v-bert-2.0",
+        "revision": "510424fb23b0a8075a8c5c53a969d4af540db5d5",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "k2-fsa/OmniVoice",
+    "revision": "c5fdb5ccb189668d56333f77ba2629f4cd7535f4",
+    "filename": "audio_tokenizer/model.safetensors",
+    "size": 805665628,
+    "sha256": "fe7c5e8785e0a05833e1bfc3e002ec7f55af21e306b2e7154a448c1f54ccfb0d",
+    "sample_sha256": "2099b367aff8653015416df4b116bf7888ee3148a64b707ecf5bf68cdda8a2ef",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "k2-fsa/OmniVoice",
+        "revision": "330ad8b10e7a0300c24e5e3883ade7701d39a043",
+        "filename": "audio_tokenizer/model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "k2-fsa/OmniVoice",
+        "revision": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+        "filename": "audio_tokenizer/model.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "k2-fsa/OmniVoice",
+        "revision": "facf48446320b5a0d35a82d2e7e7dde1cf311754",
+        "filename": "audio_tokenizer/model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "k2-fsa/OmniVoice",
+    "revision": "c5fdb5ccb189668d56333f77ba2629f4cd7535f4",
+    "filename": "model.safetensors",
+    "size": 2450344112,
+    "sha256": "730839316de585f4c8298ec0e1712efc10fb19c6fa4e36eb741cb8d51ebcf6aa",
+    "sample_sha256": "9c6b1ff5ef3f91e446710972cd764c240dbf54bbceb8934c8ee648ea0e1a3618",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "k2-fsa/OmniVoice",
+        "revision": "330ad8b10e7a0300c24e5e3883ade7701d39a043",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "k2-fsa/OmniVoice",
+        "revision": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "k2-fsa/OmniVoice",
+        "revision": "facf48446320b5a0d35a82d2e7e7dde1cf311754",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "openbmb/VoxCPM2",
+    "revision": "32279effe8c19989596f05d353d1447f51d9e915",
+    "filename": "audiovae.pth",
+    "size": 376951122,
+    "sha256": "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1",
+    "sample_sha256": "cf94fce61ee8a5aaba54bda25921bef32bcb9b86ce12a0afe1c25cf27da3b164",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "OpenBMB/VoxCPM2",
+        "revision": "8d81fcb3ba8f2aeb5a6ea5c219e9eb9d171e0bac",
+        "filename": "audiovae.pth"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "openbmb/VoxCPM2",
+        "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+        "filename": "audiovae.pth"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "openbmb/VoxCPM2",
+        "revision": "0d318f6555fc80b50b2dd5748d19ac4ca17f3eb7",
+        "filename": "audiovae.pth"
+      }
+    ]
+  },
+  {
+    "repo": "openbmb/VoxCPM2",
+    "revision": "32279effe8c19989596f05d353d1447f51d9e915",
+    "filename": "model.safetensors",
+    "size": 4580080592,
+    "sha256": "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d",
+    "sample_sha256": "e7b653103455a3229af711bd343557e89fc6b960c2034ab0926f19c3c4008fd4",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "OpenBMB/VoxCPM2",
+        "revision": "8d81fcb3ba8f2aeb5a6ea5c219e9eb9d171e0bac",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "GitCode",
+        "repo": "openbmb/VoxCPM2",
+        "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+        "filename": "model.safetensors"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "openbmb/VoxCPM2",
+        "revision": "0d318f6555fc80b50b2dd5748d19ac4ca17f3eb7",
+        "filename": "model.safetensors"
+      }
+    ]
+  },
+  {
+    "repo": "spensercai/CosyVoice3-0.5B-Candle",
+    "revision": "ccdf65f11d4352c13692e700560076bd61a531e3",
+    "filename": "campplus.onnx",
+    "size": 28303423,
+    "sha256": "a6ac6a63997761ae2997373e2ee1c47040854b4b759ea41ec48e4e42df0f4d73",
+    "sample_sha256": "e52603cadc41bc0e03c6a9f2d3e94f620ef5172980934ffd02bd6a1950402b66",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
+        "revision": "9f9c56f2514700ef79d64fd0afb693e0d672373b",
+        "filename": "campplus.onnx"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
+        "revision": "3829c06c4c3b07e444a03bf1f4e05a7af1a644cc",
+        "filename": "campplus.onnx"
+      }
+    ]
+  },
+  {
+    "repo": "spensercai/CosyVoice3-0.5B-Candle",
+    "revision": "ccdf65f11d4352c13692e700560076bd61a531e3",
+    "filename": "speech_tokenizer_v3.onnx",
+    "size": 969451503,
+    "sha256": "23236a74175dbdda47afc66dbadd5bcb41303c467a57c261cb8539ad9db9208d",
+    "sample_sha256": "bd8ff620dafb980ec30797374d88825979c76fb4404910d762040e81c23a0744",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
+        "revision": "9f9c56f2514700ef79d64fd0afb693e0d672373b",
+        "filename": "speech_tokenizer_v3.onnx"
+      },
+      {
+        "platform": "Modelers",
+        "repo": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
+        "revision": "3829c06c4c3b07e444a03bf1f4e05a7af1a644cc",
+        "filename": "speech_tokenizer_v3.onnx"
+      }
+    ]
+  },
+  {
+    "repo": "yexiyue/talechime-resources",
+    "revision": "acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b",
+    "filename": "kokoro/runtime-v3/context/g2pw.onnx",
+    "size": 635212732,
+    "sha256": "bb40c8c7b5baa755b2acd317c6bc5a65e4af7b80c40a569247fbd76989299999",
+    "sample_sha256": "363593e88f3978c719567b1f458c0dfa7ed5c3d66301a980ae0e50e22a1da49f",
+    "routes": [
+      {
+        "platform": "ModelScope",
+        "repo": "pengzhendong/g2pw",
+        "revision": "4dc88b92eec21e2cb987a91bbd6a8de96caeb0bb",
+        "filename": "G2PWModel/g2pw.onnx"
+      }
+    ]
+  }
+]

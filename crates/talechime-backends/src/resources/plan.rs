@@ -1,14 +1,5 @@
 use super::{CacheInventory, Resource, prepare_cached};
 use crate::{ResourceInventory, downloads::Downloads};
-#[cfg(any(
-    feature = "voxcpm",
-    feature = "omnivoice",
-    feature = "qwen",
-    feature = "moss",
-    feature = "kokoro",
-    feature = "cosyvoice3",
-    feature = "indextts"
-))]
 use sha2::{Digest, Sha256};
 use talechime_protocol::Event;
 use tokio::sync::mpsc;
@@ -81,6 +72,51 @@ impl ResourcePlan {
         self.inventory
     }
 
+    /// Each entry covers its manifest namespace, logical path and immutable identity.
+    pub fn missing_identities(&self) -> std::collections::BTreeSet<[u8; 32]> {
+        let mut ids = std::collections::BTreeSet::new();
+        for (batch, files) in self.batches.iter().enumerate() {
+            for file in files {
+                let mut digest = Sha256::new();
+                digest.update((batch as u64).to_le_bytes());
+                digest.update(file.size.to_le_bytes());
+                for s in [
+                    &self.name,
+                    &file.repo,
+                    &file.revision,
+                    &file.filename,
+                    &file.path,
+                    &file.sha256,
+                ] {
+                    digest.update((s.len() as u64).to_le_bytes());
+                    digest.update(s.as_bytes());
+                }
+                ids.insert(digest.finalize().into());
+            }
+        }
+        ids
+    }
+
+    /// Opt into anonymous platform routing for explicitly catalogued weights in
+    /// this frozen plan. Token-bearing and Xet-only clients stay on their Hub.
+    /// Hosts must leave this off for user-defined single-origin sources.
+    pub fn with_automatic_weight_sources(mut self, enabled: bool) -> Self {
+        self.downloads.automatic_weights(enabled);
+        self
+    }
+
+    /// Rust-only observation of a single transfer. Use a fresh channel per plan.
+    pub async fn prepare_observed(
+        mut self,
+        allow_plain_http: bool,
+        updates: tokio::sync::watch::Sender<crate::downloads::TransferSnapshot>,
+    ) -> anyhow::Result<()> {
+        self.downloads = self.downloads.observed(allow_plain_http, updates);
+        let (tx, rx) = mpsc::channel(1);
+        drop(rx);
+        self.prepare(tx).await
+    }
+
     /// Fetch only the approved subset. Inspect again to observe external cache changes.
     pub async fn prepare(self, tx: mpsc::Sender<Event>) -> anyhow::Result<()> {
         for (index, batch) in self.batches.into_iter().enumerate() {
@@ -132,6 +168,18 @@ mod tests {
         assert_ne!(
             first.inventory().fingerprint,
             second.inventory().fingerprint
+        );
+        assert!(
+            !second
+                .missing_identities()
+                .is_subset(&first.missing_identities())
+        );
+        let combined = ResourcePlan::scan("test", &[MANIFEST, MANIFEST], &downloads).await?;
+        assert_eq!(combined.missing_identities().len(), 2);
+        assert!(
+            second
+                .missing_identities()
+                .is_subset(&combined.missing_identities())
         );
         assert_eq!(first.batches[0].len(), 1);
         assert_eq!(first.batches[0][0].path, "b");

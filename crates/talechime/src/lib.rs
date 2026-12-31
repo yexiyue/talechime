@@ -45,7 +45,7 @@ pub use catalog::{ModelInfo, model_catalog};
 /// Host-facing download configuration and registry access for model resources.
 pub use talechime_backends::downloads::{
     DownloadConfig, DownloadFailure, DownloadOptions, DownloadTransport, Downloads,
-    FileProgressBridge, default_cache_dir,
+    FileProgressBridge, TransferPhase, TransferSnapshot, TransferUpdate, default_cache_dir,
 };
 pub use talechime_backends::{PinnedFile, PinnedManifest, PinnedScan};
 pub use talechime_backends::{

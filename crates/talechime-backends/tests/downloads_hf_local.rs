@@ -329,3 +329,295 @@ async fn metadata_bearing_redirect_does_not_head_the_cdn() {
     get.assert_calls(1);
     cdn_head.assert_calls(0);
 }
+
+#[tokio::test]
+async fn anonymous_static_plan_reports_final_coverage_and_preserves_selection() {
+    use talechime_backends::downloads::TransferPhase;
+    use talechime_backends::{PinnedFile, PinnedManifest};
+    let root = tempfile::tempdir().unwrap();
+    let server = httpmock::MockServer::start();
+    let head = server.mock(|when, then| {
+        when.method("HEAD")
+            .path_includes("nested/a.bin")
+            .header_missing("authorization");
+        then.status(405);
+    });
+    let body = server.mock(|when, then| {
+        when.method("GET")
+            .path_includes("nested/a.bin")
+            .header_missing("authorization");
+        then.status(200).body("abc");
+    });
+    let client = downloads(&server.base_url(), root.path().to_owned());
+    const A: PinnedFile = PinnedFile {
+        name: "nested/a.bin",
+        size: 3,
+        sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    };
+    let manifest = PinnedManifest {
+        repo: REPO,
+        revision: REVISION,
+        files: &[A],
+    };
+    let replacement = PinnedManifest {
+        files: &[PinnedFile {
+            name: "nested/b.bin",
+            ..A
+        }],
+        ..manifest
+    };
+    let plan = manifest.plan(&client).await.unwrap();
+    let ids = plan.missing_identities();
+    assert!(
+        !replacement
+            .plan(&client)
+            .await
+            .unwrap()
+            .missing_identities()
+            .is_subset(&ids)
+    );
+    head.assert_calls(0);
+    let (tx, rx) = tokio::sync::watch::channel(Default::default());
+    plan.prepare_observed(true, tx).await.unwrap();
+    let last = rx.borrow()["nested/a.bin"];
+    assert_eq!(last.phase, TransferPhase::Complete);
+    assert_eq!(
+        (last.covered, last.durable, last.verified, last.network),
+        (3, 3, 3, Some(3))
+    );
+    assert!(
+        manifest
+            .plan(&client)
+            .await
+            .unwrap()
+            .missing_identities()
+            .is_empty()
+    );
+    head.assert_calls(1);
+    body.assert_calls(1);
+}
+
+#[tokio::test]
+async fn plain_git_object_keeps_its_hub_name_and_is_removable_offline() -> anyhow::Result<()> {
+    use talechime_backends::{PinnedFile, PinnedManifest, Registry, RemovalTarget};
+    let root = tempfile::tempdir()?;
+    let server = httpmock::MockServer::start();
+    let head = server.mock(|when, then| {
+        when.method("HEAD");
+        then.status(501);
+    });
+    let body = server.mock(|when, then| {
+        when.method("GET");
+        then.status(200)
+            .body("Ref to https://github.com/modelscope/FunASR?tab=readme-ov-file#license\n");
+    });
+    let manifest = PinnedManifest {
+        repo: "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+        revision: "2365baeacb507f821a0c8120fcee3d484dba7a07",
+        files: &[PinnedFile {
+            name: "LICENSE",
+            size: 71,
+            sha256: "221c6df10b0931a5629adad671ea48fb7747e034c414b6d2bfa275bc3dd4ea17",
+        }],
+    };
+    let config = DownloadConfig {
+        cache_dir: root.path().join("hub"),
+        endpoint: Some(server.base_url()),
+        token: None,
+    };
+    let registry = Registry::with_storage_paths(
+        root.path().join("data"),
+        root.path().join("cache"),
+        &config,
+        Default::default(),
+    )?;
+    let plan = manifest.plan(registry.downloads()).await?;
+    plan.prepare_observed(true, tokio::sync::watch::channel(Default::default()).0)
+        .await?;
+    let blob = config.cache_dir.join(format!(
+        "models--{}/blobs/b5aafcccf5cfd5f7293c710bd6588dc6544eef2b",
+        manifest.repo.replace('/', "--")
+    ));
+    assert!(blob.is_file());
+    assert!(
+        manifest
+            .plan(registry.downloads())
+            .await?
+            .missing_identities()
+            .is_empty()
+    );
+    let plan = registry
+        .removal_plan(RemovalTarget::Pinned(manifest), &[manifest])
+        .await?;
+    assert!(registry.execute_removal(&plan).await?.complete);
+    assert!(!blob.exists());
+    head.assert_calls(1);
+    body.assert_calls(1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn plain_transfer_reopens_a_cancelled_process_checkpoint() -> anyhow::Result<()> {
+    use talechime_backends::{PinnedFile, PinnedManifest, Registry, RemovalTarget};
+    const CHILD: &str = "TALECHIME_TEST_RESUME_CACHE";
+    let root = tempfile::tempdir()?;
+    let inherited = std::env::var_os(CHILD);
+    let cache = inherited
+        .as_ref()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.path().join("hub"));
+    if inherited.is_none() {
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "plain_transfer_reopens_a_cancelled_process_checkpoint",
+            ])
+            .env(CHILD, &cache)
+            .status()?;
+        assert!(status.success());
+    }
+    let manifest = PinnedManifest {
+        repo: REPO,
+        revision: REVISION,
+        files: &[PinnedFile {
+            name: FILENAME,
+            size: 13,
+            sha256: "958fc29fabc266c3dbf13432936e396cfc6fe2b50c33a77457888896858e1463",
+        }],
+    };
+    let (tx, mut rx) = tokio::sync::watch::channel(Default::default());
+    if inherited.is_some() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let client = downloads(&format!("http://{}", listener.local_addr()?), cache);
+        let task = tokio::spawn(async move {
+            for response in [
+                "HTTP/1.1 405 Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 206 OK\r\nContent-Range: bytes 0-12/13\r\nContent-Length: 13\r\n\r\nmodel",
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    request.push(socket.read_u8().await.unwrap() as char);
+                }
+                socket.write_all(response.as_bytes()).await.unwrap();
+                if response.ends_with("model") {
+                    std::future::pending::<()>().await;
+                }
+            }
+        });
+        let plan = manifest.plan(&client).await?;
+        tokio::select! {
+            result=plan.prepare_observed(true,tx)=>panic!("unexpected completion: {result:?}"),
+            _=tokio::time::sleep(std::time::Duration::from_secs(5))=>panic!("no partial bytes"),
+            _=async {while rx.changed().await.is_ok(){if rx.borrow().get(FILENAME).is_some_and(|f|f.covered==5){break;}}}=>{}
+        }
+        task.abort();
+        assert!(!client.checkpoint_failed());
+        assert_eq!(rx.borrow()[FILENAME].durable, 5);
+        return Ok(());
+    }
+    let server = httpmock::MockServer::start();
+    let head = server.mock(|when, then| {
+        when.method("HEAD");
+        then.status(405);
+    });
+    let body = server.mock(|when, then| {
+        when.method("GET").header("range", "bytes=5-12");
+        then.status(206)
+            .header("content-range", "bytes 5-12/13")
+            .body("-payload");
+    });
+    let client = downloads(&server.base_url(), cache.clone());
+    manifest
+        .plan(&client)
+        .await?
+        .prepare_observed(true, tx)
+        .await?;
+    let final_file = rx.borrow()[FILENAME];
+    assert_eq!(
+        (final_file.baseline, final_file.network, final_file.verified),
+        (5, Some(8), 13)
+    );
+    assert!(
+        manifest
+            .plan(&client)
+            .await?
+            .missing_identities()
+            .is_empty()
+    );
+    let offline = Registry::with_storage_paths(
+        root.path().join("data"),
+        root.path().join("cache"),
+        &DownloadConfig {
+            cache_dir: cache,
+            endpoint: Some("http://127.0.0.1:1".into()),
+            token: None,
+        },
+        Default::default(),
+    )?;
+    let ready = manifest.plan(offline.downloads()).await?;
+    assert!(ready.missing_identities().is_empty());
+    ready
+        .prepare_observed(true, tokio::sync::watch::channel(Default::default()).0)
+        .await?;
+    let plan = offline
+        .removal_plan(RemovalTarget::Pinned(manifest), &[manifest])
+        .await?;
+    assert!(offline.execute_removal(&plan).await?.complete);
+    assert_eq!(
+        manifest
+            .plan(offline.downloads())
+            .await?
+            .inventory()
+            .missing_bytes,
+        13
+    );
+    head.assert_calls(1);
+    body.assert_calls(1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn static_compatibility_never_retries_a_denial_or_publishes_bad_bytes() {
+    for code in [401, 404, 429, 405] {
+        let server = httpmock::MockServer::start();
+        let root = tempfile::tempdir().unwrap();
+        let head = server.mock(|when, then| {
+            when.method("HEAD").header_missing("authorization");
+            then.status(code);
+        });
+        let get = server.mock(|when, then| {
+            when.method("GET").header_missing("authorization");
+            then.status(200).body("model-payloae");
+        });
+        let client = downloads(&server.base_url(), root.path().into())
+            .observed(true, tokio::sync::watch::channel(Default::default()).0);
+        let error = client
+            .ensure_resource(resource(), bridge(FILENAME, 13))
+            .await
+            .unwrap_err();
+        let failure = error.downcast_ref::<DownloadFailure>().unwrap();
+        assert!(
+            matches!(
+                (code, failure),
+                (405, DownloadFailure::Integrity)
+                    | (401, DownloadFailure::Auth(_))
+                    | (429, DownloadFailure::RateLimited)
+                    | (404, DownloadFailure::NotFound(_))
+            ),
+            "{code} {failure:?}"
+        );
+        head.assert_calls(1);
+        get.assert_calls(usize::from(code == 405));
+        let repo = root.path().join("models--example-team--example-model");
+        assert!(
+            !repo
+                .join("snapshots")
+                .join(REVISION)
+                .join(FILENAME)
+                .exists()
+        );
+        assert!(!repo.join("blobs").join(resource().sha256).exists());
+    }
+}

@@ -222,7 +222,7 @@ CosyVoice3 资源准备与检查见[后端说明](cosyvoice3.md)。
 
 `cargo run -p talechime-backends --no-default-features --example download_progress_probe -- bridge /绝对路径/独立缓存`：通过当前 Downloads Auto 通道下载固定 MOSS Realtime 权重，120 秒后取消，不加载模型。`http` 强制 HTTP，`xet` 优先 Xet 且不回退，`raw` 查看 hf-hub 直接事件。日志不输出令牌或签名 URL，额外记录是否发生 HTTP 回退。缓存须与用户正在下载的缓存分开。普通测试不联网。
 
-hf-hub 从独立 fork 的固定 Git revision 构建，不保留 vendor 副本。Git 依赖不等于 registry 已发布能力，库发布前必须处理[来源与发布限制](knowledge/hf-hub-fork.md)。
+工作区用 `hf-hub` 别名固定 crates.io 的 `hf-hub-multi`。升级时同步核对 [来源和测试](knowledge/hf-hub-fork.md)、Git 对象表和宿主锁文件。下载客户端在独立仓库通过标签发布。
 
 Xet 的文件进度为零不代表网络没收到数据；真实对照、小批量实验命令与镜像重定向问题见 [Xet 与镜像诊断](records/downloads/xet-mirror-diagnosis-2026-11-05.md)。
 

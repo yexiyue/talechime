@@ -232,6 +232,8 @@ Talechime 不获取章节、不分析角色，也不决定下一章。TRNovel �
 
 开发命令、CPU / 原生 CI 与实机验收边界见[开发说明](docs/development.md)。普通测试不下载模型。项目源码采用 MIT；第三方源码和模型各有授权，见[许可说明](docs/licenses.md)。模型权重、用户音频和小说正文不随仓库分发。
 
+开发版使用 [hf-hub-multi 0.1.0](https://crates.io/crates/hf-hub-multi/0.1.0)。[Rust 固定清单接口](docs/architecture.md#模型下载传输边界)支持匿名同路径 HTTP 源及分文件进度，单独报告 Xet 传输量和文件重建量，普通测试不联网。宿主可用 `ResourcePlan::with_automatic_weight_sources(true)` 为 29 条固定权重开启魔搭、GitCode、魔乐自动选择与跨源续传。共享发布前验证清单大小和 SHA-256。
+
 嵌入式模型下载现支持受控 HTTP 分片与断点：`Registry::with_download_options` 或 `Downloads::with_options` 接受独立的 `DownloadOptions`，默认每文件两路、进程全局最多四路。宿主 drop future 停止传输，检查 `checkpoint_failed()` 后确认暂停保存；应用任务状态与重启恢复由宿主负责。范围、实测与发布限制见[分片下载验收](docs/records/downloads/parallel-download-acceptance-2026-11-05.md)。
 
 [公开模型仓库](https://huggingface.co/yexiyue/talechime-resources/tree/main)按后端分目录，WeText 由 CosyVoice3 和 IndexTTS 共享。首次切换固定版本可能需要联网准备。见[目录整理与 CPU 复验](docs/records/resources/hf-reorganization-2026-12-19.md)、[早期缓存验证](docs/records/resources/hf-cache-direct-2026-11-12.md)和 `use-hf-cache-directly`。配套源码尚未随 SDK 或应用发布。

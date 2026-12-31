@@ -271,9 +271,14 @@ fn repository(root: &Path, entry: &Resource) -> PathBuf {
     root.join(format!("models--{}", entry.repo.replace('/', "--")))
 }
 
+fn blob_key(entry: &Resource) -> &str {
+    crate::downloads::git_blob(&entry.repo, &entry.revision, &entry.filename)
+        .unwrap_or(&entry.sha256)
+}
+
 fn residue(blobs: &Path, entry: &Resource) -> [PathBuf; 2] {
     [".incomplete", ".incomplete.ranges.json"]
-        .map(|suffix| blobs.join(format!("{}{suffix}", entry.sha256)))
+        .map(|suffix| blobs.join(format!("{}{suffix}", blob_key(entry))))
 }
 
 fn snapshot(repo: &Path, entry: &Resource) -> PathBuf {
@@ -350,13 +355,13 @@ fn scan(
         }
         let blobs = repo.join("blobs");
         directory(&blobs)?;
-        let mut blob = blobs.join(&entry.sha256);
+        let mut blob = blobs.join(blob_key(entry));
         for other in selection.others.iter().filter(|r| r.repo == entry.repo) {
             if snapshot(&repo, other) == path {
                 protected.insert(path.clone());
             }
             if other.sha256 == entry.sha256 {
-                protected.insert(blobs.join(&entry.sha256));
+                protected.insert(blobs.join(blob_key(entry)));
                 protected.extend(residue(&blobs, entry));
             }
         }
@@ -403,7 +408,7 @@ fn scan(
                     .file_name()
                     .and_then(|s| s.to_str())
                     .unwrap_or_default();
-                if name != entry.sha256 {
+                if name != entry.sha256 && name != blob_key(entry) {
                     ensure!(
                         name.len() == 40
                             && name.bytes().all(|b| b.is_ascii_hexdigit())
@@ -424,6 +429,19 @@ fn scan(
         }
         if let Some(item) = Item::read(&blob)? {
             ensure!(item.link.is_none(), "unexpected blob link");
+            // A copied snapshot (Windows) or an orphan has no link proving ownership.
+            if blob_key(entry) != entry.sha256
+                && blob.file_name().is_some_and(|n| n == blob_key(entry))
+            {
+                ensure!(
+                    blob.metadata()?.len() == entry.size
+                        && super::hash_file(&mut fs::File::open(&blob)?, || control
+                            .check()
+                            .is_err())?
+                            == entry.sha256,
+                    "unverified Git object"
+                );
+            }
             candidates.insert(blob, item);
         }
     }

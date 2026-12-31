@@ -1953,6 +1953,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gloo-timers"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbb143cf96099802033e0d4f4963b19fd2e0b728bcf076cd9cf7f6634f092994"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "js-sys",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2026,7 +2038,7 @@ dependencies = [
  "http",
  "httpdate",
  "mime",
- "sha1",
+ "sha1 0.10.7",
 ]
 
 [[package]]
@@ -2061,6 +2073,44 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hf-hub-multi"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cab5d5d8cf22081d19e221da2d2ae0f8a6128ccabe7c031f3271009f0f18800"
+dependencies = [
+ "base64 0.22.1",
+ "bon",
+ "bytes",
+ "dunce",
+ "futures",
+ "getrandom 0.2.17",
+ "globset",
+ "gloo-timers",
+ "hf-xet",
+ "hyper",
+ "libc",
+ "pathdiff",
+ "percent-encoding",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-retry",
+ "tokio-util",
+ "tower-http",
+ "tracing",
+ "url",
+ "wasm-bindgen-futures",
+ "xet-client",
+ "xet-data",
+ "xet-runtime",
+]
 
 [[package]]
 name = "hf-xet"
@@ -4511,6 +4561,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.2",
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5053,6 +5114,7 @@ dependencies = [
  "dirs 7.0.0",
  "futures",
  "hex",
+ "hf-hub-multi",
  "hound",
  "httpmock",
  "kaldi-fbank",
@@ -5064,7 +5126,6 @@ dependencies = [
  "sha2 0.11.3",
  "talechime-core",
  "talechime-cosyvoice3",
- "talechime-hf-hub",
  "talechime-indextts",
  "talechime-kokoro",
  "talechime-moss-tts",
@@ -5147,35 +5208,6 @@ dependencies = [
  "anyhow",
  "talechime",
  "tokio",
-]
-
-[[package]]
-name = "talechime-hf-hub"
-version = "1.0.1"
-source = "git+https://github.com/yexiyue/hf-hub?rev=91915bf8fc5b394352411ef6d839759d369e3f41#91915bf8fc5b394352411ef6d839759d369e3f41"
-dependencies = [
- "base64 0.22.1",
- "bon",
- "bytes",
- "futures",
- "getrandom 0.2.17",
- "globset",
- "hf-xet",
- "hyper",
- "pathdiff",
- "percent-encoding",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.24",
- "tokio",
- "tokio-retry",
- "tokio-util",
- "tracing",
- "url",
- "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -5644,6 +5676,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

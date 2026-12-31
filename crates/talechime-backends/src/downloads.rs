@@ -9,6 +9,26 @@
 //! environment or token-file configuration. `default_cache_dir` below is NOT in
 //! `talechime-core` paths.rs: the shared cache belongs to the user's Hugging
 //! Face ecosystem, not to TaleChime's own `~/.talechime` layout.
+mod observation;
+mod platforms;
+
+/// Git-managed files use their object id even on a static mirror. The client
+/// verifies both the Git object and the pinned content digest before publication.
+pub(crate) fn git_blob(repo: &str, revision: &str, filename: &str) -> Option<&'static str> {
+    use std::{collections::BTreeMap, sync::LazyLock};
+    type Entries = BTreeMap<String, BTreeMap<String, String>>;
+    static OBJECTS: LazyLock<Entries> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("downloads/git-blobs.json"))
+            .expect("validated Git blob inventory")
+    });
+    OBJECTS
+        .get(&format!("{repo}@{revision}"))?
+        .get(filename)
+        .map(String::as_str)
+}
+
+use hf_hub::repository::pinned::{Phase, PinnedFile as HubFile, PinnedOptions, Sample};
+pub use observation::{TransferPhase, TransferSnapshot, TransferUpdate};
 use sha2::Digest;
 use std::{
     io::Read,
@@ -96,6 +116,10 @@ pub struct Downloads {
     client: hf_hub::HFClient,
     cache_dir: PathBuf,
     transport: DownloadTransport,
+    plain_files: bool,
+    anonymous: bool,
+    automatic_weights: bool,
+    observer: Option<watch::Sender<TransferSnapshot>>,
 }
 
 /// Immutable identity and integrity information for one Hub resource.
@@ -177,7 +201,28 @@ impl Downloads {
             client: builder.build()?,
             cache_dir: config.cache_dir.clone(),
             transport: options.transport,
+            plain_files: false,
+            anonymous: config.token.is_none(),
+            automatic_weights: false,
+            observer: None,
         })
+    }
+
+    pub(crate) fn automatic_weights(&mut self, enabled: bool) {
+        self.automatic_weights =
+            enabled && self.anonymous && self.transport != DownloadTransport::Xet;
+    }
+
+    /// Bind observation to this client clone only. Plain file compatibility
+    /// requires an explicitly anonymous client and a pinned resource.
+    pub fn observed(
+        mut self,
+        allow_plain_http: bool,
+        observer: watch::Sender<TransferSnapshot>,
+    ) -> Self {
+        self.plain_files = allow_plain_http;
+        self.observer = Some(observer);
+        self
     }
 
     /// Shared cache used by this explicitly configured client.
@@ -270,24 +315,27 @@ impl Downloads {
         if let Some(path) = cached.as_ref()
             && verify_resource_async(path.clone(), resource).await?
         {
+            if let Some(observer) = &self.observer {
+                observation::report(
+                    observer,
+                    &progress.resource,
+                    resource.size,
+                    Sample {
+                        source_index: None,
+                        platform: None,
+                        phase: Phase::Complete,
+                        attempt: 0,
+                        network: None,
+                        covered: resource.size,
+                        durable: resource.size,
+                        verified: resource.size,
+                        output_timeout: false,
+                    },
+                );
+            }
             return Ok(path.clone());
         }
-        let path = self
-            .download_cached(
-                resource.repo,
-                resource.revision,
-                resource.filename,
-                progress,
-                cached.is_some(),
-            )
-            .await?;
-        anyhow::ensure!(
-            verify_resource_async(path.clone(), resource).await?,
-            "downloaded resource integrity mismatch: {}@{}/{}",
-            resource.repo,
-            resource.revision,
-            resource.filename
-        );
+        self.download_cached(resource, progress).await?;
         self.checked_cached_path(resource.repo, resource.revision, resource.filename)?
             .ok_or_else(|| anyhow::anyhow!("downloaded resource is absent from Hub cache"))
     }
@@ -311,54 +359,67 @@ impl Downloads {
 
     async fn download_cached(
         &self,
-        repo: &str,
-        revision: &str,
-        filename: &str,
+        resource: HubResource<'_>,
         progress: FileProgressBridge,
-        refresh: bool,
-    ) -> anyhow::Result<PathBuf> {
-        let expected_size = progress.size;
+    ) -> anyhow::Result<()> {
         let relay = ProgressRelay {
             tx: progress.tx.clone(),
             resource: progress.resource.clone(),
             size: progress.size,
             latest: progress.latest.subscribe(),
         };
+        let (owner, name) = split_repo(resource.repo)?;
+        let file = HubFile {
+            revision: resource.revision,
+            filename: resource.filename,
+            size: resource.size,
+            sha256: resource.sha256,
+            git_blob: git_blob(resource.repo, resource.revision, resource.filename),
+        };
+        let options = PinnedOptions {
+            allow_plain_http: self.plain_files,
+            use_xet: self.transport != DownloadTransport::Http,
+            http_fallback: self.transport == DownloadTransport::Auto,
+        };
+        let routes = if self.automatic_weights && file.git_blob.is_none() {
+            platforms::routes(resource)
+        } else {
+            Vec::new()
+        };
+        let observer = self.observer.clone();
+        let model = self.client.model(owner, name);
         relay
-            .run(async {
-                let (owner, name) = split_repo(repo)?;
-                let model = self.client.model(owner, name);
-                let progress = hf_hub::progress::Progress::new(progress);
-                let download = model
-                    .download_file()
-                    .filename(filename)
-                    .revision(revision)
-                    .use_xet(self.transport != DownloadTransport::Http)
-                    .http_fallback(self.transport == DownloadTransport::Auto)
-                    .progress(progress);
-                let initial = if refresh {
-                    download.clone().force_download(true).send().await
-                } else {
-                    download.clone().send().await
-                };
-                let mut path = initial
-                    .map_err(|error| download_error(repo, revision, filename, classify(error)))?;
-                // A cache hit may itself be truncated (the layout can share its inode).
-                // Let hf-hub replace the blob using its own locks and atomic writes.
-                if !crate::resource_state::entry_ready(&path, expected_size) {
-                    path = download
-                        .force_download(true)
-                        .send()
-                        .await
-                        .map_err(|error| {
-                            download_error(repo, revision, filename, classify(error))
-                        })?;
-                }
-                anyhow::ensure!(
-                    crate::resource_state::entry_ready(&path, expected_size),
-                    "downloaded file size does not match manifest: {repo}@{revision}/{filename}"
-                );
-                Ok(path)
+            .run(async move {
+                model
+                    .download_pinned_with_platforms(file, options, &routes, move |sample| {
+                        if let Some(sender) = &observer {
+                            observation::report(sender, &progress.resource, progress.size, sample);
+                        }
+                        if matches!(sample.phase, Phase::Xet | Phase::Http | Phase::Complete) {
+                            let previous = progress
+                                .downloaded
+                                .fetch_max(sample.covered, Ordering::Relaxed);
+                            // Transport-only samples must not flood the legacy file-byte channel.
+                            let next = Some(previous.max(sample.covered));
+                            progress.latest.send_if_modified(|last| {
+                                if *last == next {
+                                    return false;
+                                }
+                                *last = next;
+                                true
+                            });
+                        }
+                    })
+                    .await
+                    .map_err(|error| {
+                        download_error(
+                            resource.repo,
+                            resource.revision,
+                            resource.filename,
+                            classify(error),
+                        )
+                    })?;
+                Ok(())
             })
             .await
     }
@@ -386,6 +447,14 @@ async fn verify_resource_async(path: PathBuf, resource: HubResource<'_>) -> anyh
 pub enum DownloadFailure {
     /// Transport or server communication failure.
     Network(String),
+    /// Xet produced no reconstructed fragment within its output budget.
+    OutputDeadline,
+    /// File size, immutable revision or digest was inconsistent.
+    Integrity,
+    /// Invalid range response.
+    InvalidResponse,
+    /// The connection or body read deadline expired.
+    NetworkTimeout,
     /// Missing or rejected credentials.
     Auth(String),
     /// Hub rate limiting.
@@ -403,6 +472,10 @@ pub enum DownloadFailure {
 impl std::fmt::Display for DownloadFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            DownloadFailure::OutputDeadline => write!(f, "reconstruction output timeout"),
+            DownloadFailure::Integrity => write!(f, "resource integrity mismatch"),
+            DownloadFailure::InvalidResponse => write!(f, "invalid file response"),
+            DownloadFailure::NetworkTimeout => write!(f, "network request timeout"),
             DownloadFailure::Network(detail) => write!(f, "network failure: {detail}"),
             DownloadFailure::Auth(detail) => write!(f, "authentication failed: {detail}"),
             DownloadFailure::RateLimited => write!(f, "rate limited by the hub"),
@@ -419,6 +492,15 @@ impl std::error::Error for DownloadFailure {}
 fn classify(error: hf_hub::HFError) -> DownloadFailure {
     use hf_hub::HFError;
     match error {
+        HFError::IntegrityMismatch => DownloadFailure::Integrity,
+        HFError::OutputDeadline => DownloadFailure::OutputDeadline,
+        HFError::MalformedResponse { .. } => DownloadFailure::InvalidResponse,
+        HFError::Request { ref source, .. } if source.is_timeout() => {
+            DownloadFailure::NetworkTimeout
+        }
+        HFError::Http { ref context } if context.status.as_u16() == 404 => {
+            DownloadFailure::NotFound("file".into())
+        }
         HFError::AuthRequired { .. } | HFError::Forbidden { .. } => {
             DownloadFailure::Auth(error.to_string())
         }
@@ -566,6 +648,23 @@ impl ProgressRelay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_output_wait_is_distinct_from_integrity_and_local_failures() {
+        use hf_hub::HFError;
+        assert!(matches!(
+            classify(HFError::OutputDeadline),
+            DownloadFailure::OutputDeadline
+        ));
+        assert!(matches!(
+            classify(HFError::IntegrityMismatch),
+            DownloadFailure::Integrity
+        ));
+        assert!(matches!(
+            classify(HFError::Io(std::io::Error::other("checkpoint"))),
+            DownloadFailure::Disk(_)
+        ));
+    }
 
     #[tokio::test]
     async fn progress_backpressure_keeps_latest_without_blocking_download_completion() {

@@ -1,0 +1,140 @@
+{
+  "IndexTeam/IndexTTS-2.5@c39ce5ba981572cb187443877ff559dfb246ce63": {
+    "LICENSE": "b96dffb19fc6e0e048edf010f1cd0d54e8ce103c",
+    "multilingual_zh_ja_yue_char_del.tiktoken": "ac47fe685d24565030965a94c0d98e00e0331eaa",
+    "qwen0.6bemo4-merge/chat_template.jinja": "d153f82f7ba7ddc6bfb46217304f0b5c8cc96044",
+    "qwen0.6bemo4-merge/config.json": "2b9955706f283df53046c7eaa9bc4137139c11aa",
+    "qwen0.6bemo4-merge/generation_config.json": "520e468ea8345d57d70ba673ca62c2056c3c616b",
+    "qwen0.6bemo4-merge/tokenizer_config.json": "275ab4b74f4d4206ca5dcb2213961d380063ffb2"
+  },
+  "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano@6aa02b01e445cc585582cf0ba480bc3ea6c8dd68": {
+    "config.json": "1789fbb15e81a782e83a726998b7c910aade93cf",
+    "model.safetensors.index.json": "c1e82d52cc62a951fa73edf0df3980215c516832"
+  },
+  "OpenMOSS-Team/MOSS-Audio-Tokenizer@3cd226ba2947efa357ef453bcad111b6eafba782": {
+    "config.json": "7683ae6ce1697e4ce5894de857a28d08df79ef59",
+    "model.safetensors.index.json": "f29f2656102e41040db3d3e5223464249891b44e"
+  },
+  "OpenMOSS-Team/MOSS-TTS-Nano-100M@44502f80dbf9743528fa921cc544d662c685ebec": {
+    "config.json": "4404cf3df25cd71a3ac700142d4e87822f4a92e1"
+  },
+  "OpenMOSS-Team/MOSS-TTS-Realtime@75682787d8e2fcc73faca37ba2931453ca9c4022": {
+    "config.json": "88c9d8b63619d4b1a198f34364a808689eb694c6",
+    "tokenizer_config.json": "48eb0c277f846d1bf6a6afe93047385c58d97db7"
+  },
+  "OpenMOSS-Team/MOSS-VoiceGenerator@97521ec2b6f3ec5026ac1f5751f8fc302d82c2d4": {
+    "config.json": "260e999b1652268d7f1214947610e98171bf545b",
+    "tokenizer_config.json": "c75c008749bc999e4749eafb407512f428b01acc"
+  },
+  "Qwen/Qwen3-ASR-0.6B-hf@7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c": {
+    "README.md": "6bd0dfad309578014c4f1c669c23e5a3fdb4e849",
+    "config.json": "3b4221f651b59ec21f545e5852b4d6cb23420b09"
+  },
+  "Qwen/Qwen3-TTS-12Hz-0.6B-Base@5d83992436eae1d760afd27aff78a71d676296fc": {
+    "config.json": "4e923f500f5c3eeb78d44072e7049b28817c2e04",
+    "generation_config.json": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+    "merges.txt": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+    "speech_tokenizer/config.json": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+    "tokenizer_config.json": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+    "vocab.json": "4783fe10ac3adce15ac8f358ef5462739852c569"
+  },
+  "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice@85e237c12c027371202489a0ec509ded67b5e4b5": {
+    "config.json": "5e8d5fc100536984e3a89bd87ef08e59e322b29b",
+    "generation_config.json": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+    "merges.txt": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+    "speech_tokenizer/config.json": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+    "tokenizer_config.json": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+    "vocab.json": "4783fe10ac3adce15ac8f358ef5462739852c569"
+  },
+  "Qwen/Qwen3-TTS-12Hz-1.7B-Base@fd4b254389122332181a7c3db7f27e918eec64e3": {
+    "config.json": "81b57e8e790c07e8fa7f82d8bdfd7574d485c396",
+    "generation_config.json": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+    "merges.txt": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+    "speech_tokenizer/config.json": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+    "tokenizer_config.json": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+    "vocab.json": "4783fe10ac3adce15ac8f358ef5462739852c569"
+  },
+  "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice@0c0e3051f131929182e2c023b9537f8b1c68adfe": {
+    "config.json": "95d74b20b7485f5dfa09d05988d6c606ec226811",
+    "generation_config.json": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+    "merges.txt": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+    "speech_tokenizer/config.json": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+    "tokenizer_config.json": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+    "vocab.json": "4783fe10ac3adce15ac8f358ef5462739852c569"
+  },
+  "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign@5ecdb67327fd37bb2e042aab12ff7391903235d3": {
+    "config.json": "2c2c027c574a85c0d5a5d48e3cfed1a8a051ff9d",
+    "generation_config.json": "1872b16d4535564abf2db5d6debe6cddd82b7f2e",
+    "merges.txt": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+    "speech_tokenizer/config.json": "06cc8dc4c5ec8a1929086b71b98c313020d9268b",
+    "tokenizer_config.json": "6ff9fd60cc623bb54bbd603cbd418c97a11528d7",
+    "vocab.json": "4783fe10ac3adce15ac8f358ef5462739852c569"
+  },
+  "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17@2365baeacb507f821a0c8120fcee3d484dba7a07": {
+    "LICENSE": "b5aafcccf5cfd5f7293c710bd6588dc6544eef2b",
+    "tokens.txt": "2cfc92fc2ff26aaa690b7c01fd96b41109413881"
+  },
+  "facebook/w2v-bert-2.0@da985ba0987f70aaeb84a80f2851cfac8c697a7b": {
+    "config.json": "a383a594dac18459628cd2837168cd276342a31a"
+  },
+  "google-bert/bert-base-chinese@8f23c25b06e129b6c986331a13d8d025a92cf0ea": {
+    "vocab.txt": "ca4f9781030019ab9b253c6dcb8c7878b6dc87a5"
+  },
+  "k2-fsa/OmniVoice@c5fdb5ccb189668d56333f77ba2629f4cd7535f4": {
+    "audio_tokenizer/.gitattributes": "a6344aac8c09253b3b630fb776ae94478aa0275b",
+    "audio_tokenizer/LICENSE": "000139f87ffdc03106fc422a3bd3cebebb9808b3",
+    "audio_tokenizer/config.json": "3f9e5ee43d2134dfdc1e38055fbcb24a18af1635",
+    "audio_tokenizer/preprocessor_config.json": "aa7431e986f9e13157c60e04be8f52501b718254",
+    "chat_template.jinja": "01be9b307daa2d425f7c168c9fb145a286e0afb4",
+    "config.json": "dd518e816a5c4c8eba90820bb7efa49ceafbe223",
+    "tokenizer_config.json": "a7fb6f8558cce2a23d4cbb186a4a740bd2d9d481"
+  },
+  "liudev/roberta-multilabel-28-3-classes@aa4b9cec80d21619fa17e6e9eafd8cdb1b7dd10c": {
+    "config.json": "2018f3951dbed0e4fa288541542ca39b32b9a8d8",
+    "tokenizer.json": "cdb3043fc938fc918c06e66cf704c2ba58f88747"
+  },
+  "nvidia/bigvgan_v2_22khz_80band_256x@633ff708ed5b74903e86ff1298cf4a98e921c513": {
+    "config.json": "635bd8975629bd6d4b51c409986944a281cfe7be"
+  },
+  "openbmb/VoxCPM2@32279effe8c19989596f05d353d1447f51d9e915": {
+    "config.json": "792f1c223ed607f9e508c0a0deb15dd9532483be",
+    "tokenizer.json": "41a5c2a8dba4058dd1ad73fb898abf5e4f64f0f9"
+  },
+  "yexiyue/talechime-resources@1933134b213b9cd46099cbb0c1ade969f88be17d": {
+    "native/castglean-voice-traits-v1/aishell3-centers.json": "3299b9065fbe2c4b1334fc10c7211380b0cd22ac"
+  },
+  "yexiyue/talechime-resources@1ae47e4998c45f60c8c62bb4090136b6554e17d0": {
+    "native/cosyvoice3-v3/config.json": "d407df55409f2cea52145455f8b176fcec4858ba",
+    "native/indextts-v3/SOURCES.json": "f5e25101a6dc6f8b1302b02325588f1e995ef931",
+    "native/indextts-v3/config.json": "4448257ffeade4d8de77fec60854c7beb8898f9d"
+  },
+  "yexiyue/talechime-resources@acb7cf4233eb29d6288e1d6d76d5bc5ddf82284b": {
+    "cosyvoice3/runtime-v3/config.json": "d407df55409f2cea52145455f8b176fcec4858ba",
+    "indextts/frontend-v6/LICENSE-NEMO_TEXT_PROCESSING": "f49a4e16e68b128803cc2dcea614603632b04eac",
+    "indextts/frontend-v6/LICENSE-UNIDIC": "0e24101e73be9d388bc03677e380e2e644038548",
+    "indextts/frontend-v6/LICENSE-WETEXTPROCESSING": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+    "indextts/runtime-v3/config.json": "4448257ffeade4d8de77fec60854c7beb8898f9d",
+    "kokoro/g2pw-context-v1/BERT-SOURCE.txt": "6a6f43cfc7dbfbee1115252be3eae02f7c544e73",
+    "kokoro/g2pw-context-v1/G2PW-LICENSE": "f49a4e16e68b128803cc2dcea614603632b04eac",
+    "kokoro/g2pw-context-v1/NOTICE.md": "c3e14c41560795f21b486a8af1df2035438be9c8",
+    "kokoro/g2pw-context-v1/context.json": "136d90c38f8047ac682b2a257ecd7499f594517f",
+    "kokoro/g2pw-context-v1/manifest.json": "bd635996b825a1f181d60665cddc773f9a4431b9",
+    "kokoro/misaki-zh-v1/NOTICE.md": "a0e24913a3da0db1b22eb43787a7c58c7ced27fd",
+    "kokoro/misaki-zh-v1/jieba.dict": "fc6075f64943e1861c420db4da38063de9d8afc5",
+    "kokoro/misaki-zh-v1/licenses/cn2an-LICENSE": "a142367fe037cc7d08113dab6418ebc695a17710",
+    "kokoro/misaki-zh-v1/licenses/jieba-LICENSE": "9d7e66b431461c785329a1b52199d4207daefacc",
+    "kokoro/misaki-zh-v1/licenses/misaki-APACHE.txt": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+    "kokoro/misaki-zh-v1/licenses/pypinyin-LICENSE.txt": "aa0e0467bd6cbee8f6a0e1380da4f9e98e00f3d7",
+    "kokoro/misaki-zh-v1/licenses/pypinyin-dict-LICENSE": "f88090f1e54c71d026c2bbe4d9601509505f0740",
+    "kokoro/misaki-zh-v1/manifest.json": "e7e060ac3a6d43931b895a7b05b5124755ad0b30",
+    "kokoro/runtime-v3/config.json": "ca3cdb357c0dc8a6b67692ea96d9130cfacc25b6",
+    "kokoro/runtime-v3/manifest.json": "abc67df9ec5eca33125e4754230f201f39a85ec8",
+    "kokoro/runtime-v3/official-export.json": "8acd510c7ceb5cc4d208e16e55376a13b43da617",
+    "shared/wetext-0.1.0/LICENSE": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+    "shared/wetext-0.1.0/zh/tn/verbalizer.fst": "cce15c5ef8384be585cd0579e335594062a6fd17"
+  },
+  "yexiyue/talechime-resources@d3dceb19e6cc05db73624ff4c12c7a76469fac7a": {
+    "wetts/baker-bert/LICENSE": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+    "wetts/baker-bert/vocab.txt": "ca4f9781030019ab9b253c6dcb8c7878b6dc87a5"
+  }
+}

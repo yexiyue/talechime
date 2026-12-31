@@ -91,6 +91,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: irm https://github.com/axodotdev/cargo-dist/releases/download/v0.32.0/cargo-dist-installer.ps1 | iex
+      - name: Verify pinned file resume and offline cache removal
+        env:
+          NO_PROXY: localhost,127.0.0.1,::1
+        run: cargo test --locked -p talechime-backends --no-default-features --test downloads_hf_local -- plain_
       - name: Build and test isolated installation
         env:
           MACOSX_DEPLOYMENT_TARGET: '15.0'
