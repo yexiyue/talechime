@@ -161,102 +161,124 @@ async fn run() -> anyhow::Result<()> {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         drop(stream);
     }
-    let started = Instant::now();
-    let style = std::env::var("NOVEL_TTS_PROBE_STYLE").ok();
-    let mut first = None;
-    let mut audio = None;
-    let segments = segmentation::collect(&*backend, &text, &args[6]).await?;
-    anyhow::ensure!(!segments.is_empty(), "empty input");
-    let mut boundaries = Vec::new();
-    for segment in &segments {
-        if std::env::var("TALECHIME_TEXT_DIAGNOSTICS").is_ok_and(|value| value == "1") {
-            let source = text
-                .get(segment.start..segment.end)
-                .ok_or_else(|| anyhow::anyhow!("invalid source UTF-8 range"))?;
-            eprintln!(
-                "TALECHIME_TEXT_DIAGNOSTIC {}",
-                serde_json::json!({"backend":args[1],"phase":"backend_input","source_start":segment.start,"source_end":segment.end,"source_text":source,"execution_text":segment.text})
-            );
+    // The first request warms the loaded model. Each following request can
+    // be gated over stdin to alternate two resident processes on one device.
+    let repeats = std::env::var("TALECHIME_PROBE_REPEATS")
+        .ok()
+        .map(|n| n.parse::<usize>())
+        .transpose()?
+        .unwrap_or(0);
+    for iteration in 0..=repeats {
+        if iteration > 0 && std::env::var_os("TALECHIME_PROBE_GATE").is_some() {
+            let mut line = String::new();
+            anyhow::ensure!(std::io::stdin().read_line(&mut line)? > 0, "gate closed");
         }
-        let offset = audio
-            .as_ref()
-            .map_or(0, |pcm: &talechime_core::backend::Pcm| pcm.samples.len());
-        let params = probe_params()?;
-        let mut stream = backend
-            .stream(talechime_core::backend::SegmentRequest {
-                text: &segment.text,
-                voice: &args[6],
-                style: style.as_deref(),
+        let before = vulkan_counts();
+        let started = Instant::now();
+        let style = std::env::var("NOVEL_TTS_PROBE_STYLE").ok();
+        let mut first = None;
+        let mut audio = None;
+        let segments = segmentation::collect(&*backend, &text, &args[6]).await?;
+        anyhow::ensure!(!segments.is_empty(), "empty input");
+        let mut boundaries = Vec::new();
+        for segment in &segments {
+            if std::env::var("TALECHIME_TEXT_DIAGNOSTICS").is_ok_and(|value| value == "1") {
+                let source = text
+                    .get(segment.start..segment.end)
+                    .ok_or_else(|| anyhow::anyhow!("invalid source UTF-8 range"))?;
+                eprintln!(
+                    "TALECHIME_TEXT_DIAGNOSTIC {}",
+                    serde_json::json!({"backend":args[1],"phase":"backend_input","source_start":segment.start,"source_end":segment.end,"source_text":source,"execution_text":segment.text})
+                );
+            }
+            let offset = audio
+                .as_ref()
+                .map_or(0, |pcm: &talechime_core::backend::Pcm| pcm.samples.len());
+            let params = probe_params()?;
+            let mut stream = backend
+                .stream(talechime_core::backend::SegmentRequest {
+                    text: &segment.text,
+                    voice: &args[6],
+                    style: style.as_deref(),
 
-                seed: 42,
-                params: &params,
-            })
-            .await?;
-        let mut ended = false;
-        while let Some(chunk) = stream.recv().await {
-            match chunk? {
-                AudioChunk::Pcm(pcm) => {
-                    pcm.duration_ms()?;
-                    first.get_or_insert_with(|| started.elapsed().as_millis());
-                    if let Some(samples) = &mut audio {
-                        let samples: &mut talechime_core::backend::Pcm = samples;
-                        anyhow::ensure!(
-                            samples.sample_rate == pcm.sample_rate
-                                && samples.channels == pcm.channels,
-                            "PCM format changed"
-                        );
-                        samples.samples.extend(pcm.samples);
-                    } else {
-                        audio = Some(pcm);
+                    seed: 42,
+                    params: &params,
+                })
+                .await?;
+            let mut ended = false;
+            while let Some(chunk) = stream.recv().await {
+                match chunk? {
+                    AudioChunk::Pcm(pcm) => {
+                        pcm.duration_ms()?;
+                        first.get_or_insert_with(|| started.elapsed().as_millis());
+                        if let Some(samples) = &mut audio {
+                            let samples: &mut talechime_core::backend::Pcm = samples;
+                            anyhow::ensure!(
+                                samples.sample_rate == pcm.sample_rate
+                                    && samples.channels == pcm.channels,
+                                "PCM format changed"
+                            );
+                            samples.samples.extend(pcm.samples);
+                        } else {
+                            audio = Some(pcm);
+                        }
+                    }
+                    AudioChunk::End => {
+                        ended = true;
+                        break;
                     }
                 }
-                AudioChunk::End => {
-                    ended = true;
-                    break;
-                }
             }
+            anyhow::ensure!(ended, "stream did not end normally");
+            let end = audio.as_ref().map_or(0, |pcm| pcm.samples.len());
+            anyhow::ensure!(end > offset, "segment produced no PCM");
+            boundaries.push((offset, end, &segment.text, segment.start, segment.end));
         }
-        anyhow::ensure!(ended, "stream did not end normally");
-        let end = audio.as_ref().map_or(0, |pcm| pcm.samples.len());
-        anyhow::ensure!(end > offset, "segment produced no PCM");
-        boundaries.push((offset, end, &segment.text, segment.start, segment.end));
-    }
-    let audio = audio.ok_or_else(|| anyhow::anyhow!("empty PCM"))?;
-    let generate_ms = started.elapsed().as_millis();
-    let duration = audio.samples.len() as f64 / audio.sample_rate as f64 / audio.channels as f64;
-    let spec = hound::WavSpec {
-        channels: audio.channels,
-        sample_rate: audio.sample_rate,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
-    write_wav(std::path::Path::new(&args[3]), spec, &audio.samples)?;
-    let output = PathBuf::from(&args[3]);
-    let directory = output.with_file_name(format!(
-        "{}-segments",
-        output.file_stem().unwrap().to_string_lossy()
-    ));
-    std::fs::create_dir_all(&directory)?;
-    let mut index = Vec::new();
-    for (number, (start, end, text, source_start, source_end)) in boundaries.iter().enumerate() {
-        let filename = format!("{:03}.wav", number + 1);
-        write_wav(
-            &directory.join(&filename),
-            spec,
-            &audio.samples[*start..*end],
-        )?;
-        index.push(
+        let audio = audio.ok_or_else(|| anyhow::anyhow!("empty PCM"))?;
+        let generate_ms = started.elapsed().as_millis();
+        let after = vulkan_counts();
+        let duration =
+            audio.samples.len() as f64 / audio.sample_rate as f64 / audio.channels as f64;
+        let spec = hound::WavSpec {
+            channels: audio.channels,
+            sample_rate: audio.sample_rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let output = PathBuf::from(&args[3]);
+        let output = if iteration == 0 {
+            output
+        } else {
+            output.with_extension(format!("{iteration}.wav"))
+        };
+        write_wav(&output, spec, &audio.samples)?;
+        let directory = output.with_file_name(format!(
+            "{}-segments",
+            output.file_stem().unwrap().to_string_lossy()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let mut index = Vec::new();
+        for (number, (start, end, text, source_start, source_end)) in boundaries.iter().enumerate()
+        {
+            let filename = format!("{:03}.wav", number + 1);
+            write_wav(
+                &directory.join(&filename),
+                spec,
+                &audio.samples[*start..*end],
+            )?;
+            index.push(
             serde_json::json!({"file":filename,"text":text,"source_start":source_start,"source_end":source_end,"start_sample":start,"end_sample":end}),
         );
+        }
+        std::fs::write(
+            directory.join("index.json"),
+            serde_json::to_vec_pretty(&index)?,
+        )?;
+        println!(
+            "{}",
+            serde_json::json!({"backend":args[1],"device":format!("{device:?}"),"load_ms":load_ms,"first_pcm_ms":first,"generate_ms":generate_ms,"audio_seconds":duration,"segments":segments.len(),"rtf":generate_ms as f64 / 1000.0 / duration,"stream_end":true,"model_eos":"not_exposed","iteration":iteration,"vk_dispatch":after.0-before.0,"vk_submit":after.1-before.1,"vk_host_wait":after.2-before.2})
+        );
     }
-    std::fs::write(
-        directory.join("index.json"),
-        serde_json::to_vec_pretty(&index)?,
-    )?;
-    println!(
-        "{}",
-        serde_json::json!({"backend":args[1],"device":format!("{device:?}"),"load_ms":load_ms,"first_pcm_ms":first,"generate_ms":generate_ms,"audio_seconds":duration,"segments":segments.len(),"rtf":generate_ms as f64 / 1000.0 / duration,"stream_end":true,"model_eos":"not_exposed"})
-    );
     if std::env::var_os("NOVEL_TTS_PROBE_DROP_EARLY").is_some() {
         let params = probe_params()?;
         let stream = backend
@@ -279,6 +301,30 @@ async fn run() -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+fn vulkan_counts() -> (usize, usize, usize) {
+    #[cfg(any(
+        feature = "qwen-vulkan",
+        feature = "voxcpm-vulkan",
+        feature = "omnivoice-vulkan"
+    ))]
+    {
+        use candle_core::vulkan_backend::shaders;
+        (
+            shaders::native_exec_count(),
+            shaders::submit_count(),
+            shaders::host_wait_count(),
+        )
+    }
+    #[cfg(not(any(
+        feature = "qwen-vulkan",
+        feature = "voxcpm-vulkan",
+        feature = "omnivoice-vulkan"
+    )))]
+    {
+        (0, 0, 0)
+    }
 }
 
 async fn design_probe(
