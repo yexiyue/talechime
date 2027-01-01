@@ -78,3 +78,5 @@
 - [Kokoro 数字全角百分号支持](decisions/kokoro-numeric-percent.md)：text-v5 数字规则、孤立符号拒绝、旧任务身份边界与真实 CPU PCM 验证。
 
 2026-12-26 [宿主已规划的合成单元](../architecture.md#宿主已规划的合成单元)记录 Qwen 180 字节再次切分问题、八种模型的显式校验、回读重试与流完成约束。核心单测验证跳过自动分段和拒绝超限，未验收所有设备。
+
+[RTX 5070 整批重放与 KV 缓存](../records/tts-core/rtx5070-vulkan-graph-kv-2027-01-01.md)记录 VoxCPM2 投影合并、设备缓存增量更新、实际重放命中率和三轮 CUDA 对照。

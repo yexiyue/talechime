@@ -30,11 +30,58 @@ impl FeedForward {
     }
 }
 
+fn on_vulkan(_x: &Tensor) -> bool {
+    #[cfg(feature = "vulkan")]
+    {
+        _x.device().is_vulkan()
+    }
+    #[cfg(not(feature = "vulkan"))]
+    {
+        false
+    }
+}
+
+enum KeyValue {
+    Separate(Linear, Linear),
+    Packed(Linear),
+}
+
+impl KeyValue {
+    fn new(k: Linear, v: Linear) -> Result<Self> {
+        // Equal widths keep the same split-K partition count (16) on Vulkan.
+        if let (QMatMul::Tensor(a), QMatMul::Tensor(b)) = (&k.mat, &v.mat)
+            && on_vulkan(a)
+            && a.dtype() == DType::F16
+            && b.dtype() == DType::F16
+            && a.dims() == b.dims()
+            && a.dim(0)? == 256
+            && !a.track_op()
+            && !b.track_op()
+            && k.bias.is_none()
+            && v.bias.is_none()
+        {
+            return Ok(Self::Packed(Linear {
+                mat: QMatMul::Tensor(Tensor::cat(&[a, b], 0)?),
+                bias: None,
+            }));
+        }
+        Ok(Self::Separate(k, v))
+    }
+    fn forward(&self, h: &Tensor) -> Result<(Tensor, Tensor)> {
+        match self {
+            Self::Separate(k, v) => Ok((k.forward(h)?, v.forward(h)?)),
+            Self::Packed(kv) => {
+                let y = kv.forward(h)?;
+                Ok((y.narrow(2, 0, 256)?, y.narrow(2, 256, 256)?))
+            }
+        }
+    }
+}
+
 struct Layer {
     norm: Tensor,
     q: Linear,
-    k: Linear,
-    v: Linear,
+    kv: KeyValue,
     o: Linear,
     ffn_norm: Tensor,
     ffn: FeedForward,
@@ -98,8 +145,10 @@ impl Transformer {
             layers.push(Layer {
                 norm: w.tensor(&format!("{p}.attn_norm.weight"))?,
                 q: w.linear(&format!("{p}.attn_q"), false)?,
-                k: w.linear(&format!("{p}.attn_k"), false)?,
-                v: w.linear(&format!("{p}.attn_v"), false)?,
+                kv: KeyValue::new(
+                    w.linear(&format!("{p}.attn_k"), false)?,
+                    w.linear(&format!("{p}.attn_v"), false)?,
+                )?,
                 o: w.linear(&format!("{p}.attn_output"), false)?,
                 ffn_norm: w.tensor(&format!("{p}.ffn_norm.weight"))?,
                 ffn: FeedForward::new(
@@ -138,13 +187,34 @@ impl Transformer {
             }
             let h = norm(&x, &l.norm, self.eps)?;
             let q = l.q.forward(&h)?.reshape((b, t, 16, 128))?.transpose(1, 2)?;
-            let k = l.k.forward(&h)?.reshape((b, t, 2, 128))?.transpose(1, 2)?;
-            let v = l.v.forward(&h)?.reshape((b, t, 2, 128))?.transpose(1, 2)?;
+            let (k, v) = l.kv.forward(&h)?;
+            let k = k.reshape((b, t, 2, 128))?.transpose(1, 2)?;
+            let v = v.reshape((b, t, 2, 128))?.transpose(1, 2)?;
             let (q, k) = match &self.rope {
                 Some(rope) => rope.apply_qk_f32(&q, &k, offset)?,
                 None => (q, k),
             };
-            let (k, v) = if let Some(c) = cache.as_mut() {
+            let (k, v) = if let Some(c) = cache.as_mut()
+                && on_vulkan(&k)
+            {
+                let end = offset + t;
+                let slot = &mut c.kv[index];
+                // Grow geometrically. Only the live prefix participates in attention.
+                if slot.as_ref().is_none_or(|(old, _)| old.dims()[2] < end) {
+                    let cap = end.next_power_of_two().min(c.limit);
+                    let keys = Tensor::zeros((b, 2, cap, 128), k.dtype(), k.device())?;
+                    let values = Tensor::zeros((b, 2, cap, 128), v.dtype(), v.device())?;
+                    if let Some((old_k, old_v)) = slot.as_ref() {
+                        keys.slice_set(&old_k.narrow(2, 0, offset)?.contiguous()?, 2, 0)?;
+                        values.slice_set(&old_v.narrow(2, 0, offset)?.contiguous()?, 2, 0)?;
+                    }
+                    *slot = Some((keys, values));
+                }
+                let (keys, values) = slot.as_ref().expect("initialized cache");
+                keys.slice_set(&k.contiguous()?, 2, offset)?;
+                values.slice_set(&v.contiguous()?, 2, offset)?;
+                (keys.narrow(2, 0, end)?, values.narrow(2, 0, end)?)
+            } else if let Some(c) = cache.as_mut() {
                 let pair = match &c.kv[index] {
                     Some((oldk, oldv)) => {
                         (Tensor::cat(&[oldk, &k], 2)?, Tensor::cat(&[oldv, &v], 2)?)
@@ -177,6 +247,48 @@ mod tests {
         Device,
         quantized::{GgmlDType, QTensor},
     };
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    #[ignore = "requires Vulkan"]
+    fn vulkan_packed_kv_keeps_rows_and_heads() -> Result<()> {
+        let dev = Device::new_vulkan(0)?;
+        let dense = |sign: f32| -> Result<Linear> {
+            let w = Tensor::from_vec(
+                (0..256 * 512)
+                    .map(|i| sign * ((i % 13) as f32 - 6.) / 64.)
+                    .collect(),
+                (256, 512),
+                &dev,
+            )?
+            .to_dtype(DType::F16)?;
+            Ok(Linear {
+                mat: QMatMul::Tensor(w),
+                bias: None,
+            })
+        };
+        let kv = KeyValue::new(dense(1.)?, dense(-1.)?)?;
+        assert!(matches!(kv, KeyValue::Packed(_)));
+        let x = Tensor::from_vec(
+            (0..6 * 512).map(|i| ((i % 17) as f32 - 8.) / 32.).collect(),
+            (1, 6, 512),
+            &dev,
+        )?
+        .to_dtype(DType::F16)?;
+        let (k, v) = kv.forward(&x)?;
+        for (actual, sign) in [(k, 1.), (v, -1.)] {
+            let expected = dense(sign)?.forward(&x)?;
+            let values = |y: Tensor| {
+                y.reshape((1, 6, 2, 128))?
+                    .contiguous()?
+                    .flatten_all()?
+                    .to_dtype(DType::F32)?
+                    .to_vec1::<f32>()
+            };
+            assert_eq!(values(actual)?, values(expected)?);
+        }
+        Ok(())
+    }
 
     #[test]
     fn swiglu_preserves_quantized_mixed_and_biased_projections() -> Result<()> {

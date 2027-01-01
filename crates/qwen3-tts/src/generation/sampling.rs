@@ -149,6 +149,14 @@ pub(crate) fn sample_with_id(
     config: &GenerationConfig,
     ctx: &mut SamplingContext,
 ) -> Result<(Tensor, u32)> {
+    // Keep greedy tokens on the same device for embedding lookup. Only EOS
+    // control needs a host scalar. Stochastic sampling keeps the shared CDF.
+    #[cfg(feature = "vulkan")]
+    if logits.device().is_vulkan() && config.temperature == 0.0 {
+        let token = greedy_sample(&logits.to_dtype(DType::F32)?)?;
+        let id = token.reshape(())?.to_scalar::<u32>()?;
+        return Ok((token, id));
+    }
     let sampled = sample_on_host(logits, config, ctx)?;
     let id = sampled.reshape(())?.to_scalar::<u32>()?;
     Ok((return_to_device(&sampled, logits.device())?, id))
@@ -439,6 +447,31 @@ pub fn greedy_sample(logits: &Tensor) -> Result<Tensor> {
 mod tests {
     use super::*;
     use candle_core::Device;
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    #[ignore = "requires Vulkan"]
+    fn vulkan_greedy_token_preserves_first_tie_and_rng() -> Result<()> {
+        let dev = Device::new_vulkan(0)?;
+        let mut data = vec![-7f32; 3072];
+        data[97] = 1.;
+        data[1600] = 1.;
+        let logits = Tensor::from_vec(data, (1, 3072), &dev)?;
+        let mut ctx = SamplingContext::new(Some(17));
+        let (token, id) = sample_with_id(
+            &logits,
+            &GenerationConfig {
+                temperature: 0.,
+                ..Default::default()
+            },
+            &mut ctx,
+        )?;
+        assert_eq!(id, 97);
+        assert!(token.device().is_vulkan());
+        assert_eq!(token.to_vec1::<u32>()?, vec![id]);
+        assert_eq!(ctx.rand_f32(), SamplingContext::new(Some(17)).rand_f32());
+        Ok(())
+    }
 
     #[test]
     fn host_token_matches_device_token_and_preserves_seeding() -> Result<()> {
