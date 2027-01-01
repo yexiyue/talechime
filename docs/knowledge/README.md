@@ -82,3 +82,5 @@
 [RTX 5070 整批重放与 KV 缓存](../records/tts-core/rtx5070-vulkan-graph-kv-2027-01-01.md)记录 VoxCPM2 投影合并、设备缓存增量更新、实际重放命中率和三轮 CUDA 对照。
 
 [RTX 5070 跨帧重放与随机采样](../records/tts-core/rtx5070-vulkan-frame-sampling-2027-01-01.md)记录固定地址重放的声学码差异、FP16 融合和去噪对照，包含三轮 CUDA 配对数据。
+
+[Windows Vulkan 显存与 CPU 回退](../records/tts-core/rtx5070-vulkan-placement-2027-01-01.md)记录独显 BAR 与共享内存的区别、AMD 半精度舍入问题、三模型常驻交替测试和独立进程 CUDA 对照。
