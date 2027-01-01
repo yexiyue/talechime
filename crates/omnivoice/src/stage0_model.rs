@@ -754,6 +754,17 @@ impl Stage0RuntimePlan {
                 && !crate::stage0_qwen3::cuda_trace_active();
             enabled.then(|| cuda_forward_graph::ForwardGraph::new(model))
         };
+        // Only the generated span is scored. Keep full context through the
+        // backbone, then omit the unused prompt and padding from the audio head.
+        #[cfg(feature = "vulkan")]
+        let compact = self.device.is_vulkan()
+            && batch_size == 1
+            && !debug_enabled
+            && prepared.target_lens[0] > 0
+            && prepared.cond_lens[0] >= prepared.target_lens[0]
+            && std::env::var_os("TALECHIME_DISABLE_FRAME").is_none();
+        #[cfg(not(feature = "vulkan"))]
+        let compact = false;
         for step in 0..config.num_step {
             if self.cancellation_requested() {
                 return Err(OmniVoiceError::InvalidRequest(
@@ -781,7 +792,35 @@ impl Stage0RuntimePlan {
                     );
                 }
                 let started = probe.begin(&self.device)?;
-                let eager = || {
+                let eager = || -> Result<Tensor> {
+                    if compact {
+                        let n = prepared.target_lens[0];
+                        let embeds = model.prepare_embed_inputs(
+                            &batch_input_ids,
+                            &prepared.audio_mask,
+                            Some(&cached_text_embeds),
+                        )?;
+                        let hidden = model
+                            .backbone
+                            .forward_embeds_with_flash(
+                                &embeds,
+                                Some(&attention_mask),
+                                &empty_capture_layers,
+                                Some(flash_seqlens.as_slice()),
+                            )?
+                            .final_hidden;
+                        let cond =
+                            hidden
+                                .narrow(0, 0, 1)?
+                                .narrow(1, prepared.cond_lens[0] - n, n)?;
+                        let uncond = hidden.narrow(0, 1, 1)?.narrow(1, 0, n)?;
+                        let targets = Tensor::cat(&[cond, uncond], 0)?;
+                        return Ok(model
+                            .audio_heads
+                            .forward(&targets)?
+                            .reshape((2, n, model.num_audio_codebook, model.audio_vocab_size))?
+                            .permute((0, 2, 1, 3))?);
+                    }
                     model
                         .forward_with_text_cache(
                             &batch_input_ids,
@@ -859,6 +898,7 @@ impl Stage0RuntimePlan {
                 }
                 let target_len = prepared.target_lens[batch_index];
                 let cond_len = prepared.cond_lens[batch_index];
+                let logits_end = if compact { target_len } else { cond_len };
                 let (c_logits, u_logits) = {
                     let _span =
                         tracing::info_span!("omnivoice_stage0_logits_cast", step = step).entered();
@@ -868,7 +908,7 @@ impl Stage0RuntimePlan {
                         .i((
                             batch_index..batch_index + 1,
                             ..,
-                            (cond_len - target_len)..cond_len,
+                            (logits_end - target_len)..logits_end,
                             ..,
                         ))?
                         .to_dtype(DType::F32)?;

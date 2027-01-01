@@ -149,6 +149,31 @@ pub(crate) fn sample_with_id(
     config: &GenerationConfig,
     ctx: &mut SamplingContext,
 ) -> Result<(Tensor, u32)> {
+    #[cfg(all(feature = "vulkan", candle_frame))]
+    if logits.device().is_vulkan()
+        && ctx.seeded
+        && config.top_k == 50
+        && config.temperature >= 0.01
+        && std::env::var_os("TALECHIME_DISABLE_FRAME").is_none()
+    {
+        let saved = ctx.state;
+        let draw = ctx.rand_f32();
+        if let Some(token) = candle_core::vulkan_backend::shaders::try_sample50(
+            &logits.to_dtype(DType::F32)?,
+            config.temperature as f32,
+            config.top_p as f32,
+            draw,
+        )? {
+            let id = token.reshape(())?.to_scalar::<u32>()?;
+            if id < 3072 {
+                if std::env::var_os("TALECHIME_TRACE_FRAME").is_some() {
+                    eprintln!("sample GPU");
+                }
+                return Ok((token, id));
+            }
+        }
+        ctx.state = saved;
+    }
     // Keep greedy tokens on the same device for embedding lookup. Only EOS
     // control needs a host scalar. Stochastic sampling keeps the shared CDF.
     #[cfg(feature = "vulkan")]
@@ -470,6 +495,42 @@ mod tests {
         assert!(token.device().is_vulkan());
         assert_eq!(token.to_vec1::<u32>()?, vec![id]);
         assert_eq!(ctx.rand_f32(), SamplingContext::new(Some(17)).rand_f32());
+        Ok(())
+    }
+
+    #[cfg(all(feature = "vulkan", candle_frame))]
+    #[test]
+    #[ignore = "requires Vulkan"]
+    fn vulkan_nucleus_draws_keep_seed_and_tie_fallback() -> Result<()> {
+        let device = Device::new_vulkan(0)?;
+        let config = GenerationConfig {
+            temperature: 0.9,
+            top_k: 50,
+            top_p: 0.9,
+            ..Default::default()
+        };
+        for ties in [false, true] {
+            let row = (0..3072)
+                .map(|i| {
+                    if ties {
+                        0.0
+                    } else {
+                        ((i * 313) % 3072) as f32 / 64.0
+                    }
+                })
+                .collect::<Vec<f32>>();
+            let cpu = Tensor::from_vec(row, (1, 3072), &Device::Cpu)?;
+            let gpu = cpu.to_device(&device)?;
+            let mut reference = SamplingContext::new(Some(42));
+            let mut candidate = SamplingContext::new(Some(42));
+            for _ in 0..32 {
+                let expected = sample_with_id(&cpu, &config, &mut reference)?.1;
+                let (token, id) = sample_with_id(&gpu, &config, &mut candidate)?;
+                assert!(token.device().is_vulkan());
+                assert_eq!(id, expected);
+                assert_eq!(candidate.state, reference.state);
+            }
+        }
         Ok(())
     }
 

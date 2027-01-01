@@ -113,6 +113,36 @@ fn norm(x: &Tensor, w: &Tensor, eps: f64) -> Result<Tensor> {
     candle_nn::ops::rms_norm(&x.contiguous()?, w, eps as f32)
 }
 
+fn fused_residual(
+    _x: &Tensor,
+    _y: &Tensor,
+    _w: &Tensor,
+    _eps: f64,
+) -> Result<Option<(Tensor, Tensor)>> {
+    #[cfg(all(feature = "vulkan", candle_frame))]
+    if on_vulkan(_x) {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *ENABLED.get_or_init(|| std::env::var_os("TALECHIME_DISABLE_FRAME").is_none()) {
+            return candle_core::vulkan_backend::shaders::try_residual_norm(
+                _y,
+                _x,
+                _w,
+                _eps as f32,
+            );
+        }
+    }
+    Ok(None)
+}
+
+fn residual_norm(x: &Tensor, y: &Tensor, w: &Tensor, eps: f64) -> Result<(Tensor, Tensor)> {
+    if let Some(pair) = fused_residual(x, y, w, eps)? {
+        return Ok(pair);
+    }
+    let sum = (x + y)?;
+    let h = norm(&sum, w, eps)?;
+    Ok((sum, h))
+}
+
 fn rotary_angles(factors: &Tensor) -> Result<Tensor> {
     let freq: Vec<f32> = (0..64)
         .map(|i| 10000f64.powf(-((2 * i) as f64) / 128.0) as f32)
@@ -181,11 +211,15 @@ impl Transformer {
             candle_core::bail!("Transformer context limit exceeded");
         }
         let mut x = input.clone();
+        let mut normalized = None;
         for (index, l) in self.layers.iter().enumerate() {
             if cancel() {
                 candle_core::bail!("generation cancelled");
             }
-            let h = norm(&x, &l.norm, self.eps)?;
+            let h = match normalized.take() {
+                Some(h) => h,
+                None => norm(&x, &l.norm, self.eps)?,
+            };
             let q = l.q.forward(&h)?.reshape((b, t, 16, 128))?.transpose(1, 2)?;
             let (k, v) = l.kv.forward(&h)?;
             let k = k.reshape((b, t, 2, 128))?.transpose(1, 2)?;
@@ -229,14 +263,24 @@ impl Transformer {
             let attended = attention(&q, &k, &v, self.causal, offset)?
                 .transpose(1, 2)?
                 .reshape((b, t, 2048))?;
-            x = (x + l.o.forward(&attended)?)?;
-            let h = norm(&x, &l.ffn_norm, self.eps)?;
-            x = (x + l.down.forward(&l.ffn.forward(&h)?)?)?;
+            let (residual, hidden) =
+                residual_norm(&x, &l.o.forward(&attended)?, &l.ffn_norm, self.eps)?;
+            let down = l.down.forward(&l.ffn.forward(&hidden)?)?;
+            let next = self
+                .layers
+                .get(index + 1)
+                .map_or(&self.norm, |layer| &layer.norm);
+            if let Some((sum, h)) = fused_residual(&residual, &down, next, self.eps)? {
+                x = sum;
+                normalized = Some(h);
+            } else {
+                x = (&residual + &down)?;
+            }
         }
         if let Some(c) = cache {
             c.position += t;
         }
-        norm(&x, &self.norm, self.eps)
+        normalized.map_or_else(|| norm(&x, &self.norm, self.eps), Ok)
     }
 }
 
@@ -287,6 +331,33 @@ mod tests {
             };
             assert_eq!(values(actual)?, values(expected)?);
         }
+        Ok(())
+    }
+
+    #[cfg(all(feature = "vulkan", candle_frame))]
+    #[test]
+    #[ignore = "requires Vulkan"]
+    fn vulkan_residual_preserves_half_rounding() -> Result<()> {
+        let dev = Device::new_vulkan(0)?;
+        let tensor = |seed: usize| {
+            Tensor::from_vec(
+                (0..6 * 2048)
+                    .map(|i| ((i * seed % 67) as f32 - 32.) / 37.)
+                    .collect::<Vec<_>>(),
+                (1, 6, 2048),
+                &dev,
+            )?
+            .to_dtype(DType::F16)
+        };
+        let x = tensor(13)?;
+        let y = tensor(7)?;
+        let w = Tensor::ones(2048, DType::F16, &dev)?;
+        let (sum, h) = fused_residual(&x, &y, &w, 1e-5)?.expect("fused path");
+        let expected = (&x + &y)?;
+        let r = norm(&expected, &w, 1e-5)?;
+        let values = |t: Tensor| t.flatten_all()?.to_dtype(DType::F32)?.to_vec1::<f32>();
+        assert_eq!(values(sum)?, values(expected)?);
+        assert_eq!(values(h)?, values(r)?);
         Ok(())
     }
 

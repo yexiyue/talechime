@@ -4,6 +4,15 @@ use crate::models::kv_cache::AnyKVCache;
 use anyhow::Result;
 use candle_core::Tensor;
 
+#[cfg(all(feature = "vulkan", candle_frame))]
+struct VkPass {
+    graph: candle_core::vulkan_backend::shaders::Frame,
+    h: Tensor,
+    s: Tensor,
+    codes: Tensor,
+    sum: Tensor,
+}
+
 /// Decodes the acoustic codes of every frame for exactly one generation.
 ///
 /// Owns the code predictor KV caches and, on CUDA, the optional frame graph.
@@ -11,6 +20,10 @@ use candle_core::Tensor;
 /// caches and captured device addresses are never shared between requests.
 /// The predictor and its weights must outlive the session.
 pub struct CodePredictorSession<'a> {
+    #[cfg(all(feature = "vulkan", candle_frame))]
+    pass: Option<VkPass>,
+    #[cfg(all(feature = "vulkan", candle_frame))]
+    warmed: usize,
     predictor: &'a CodePredictor,
     // Declared before `caches`: a graph must be destroyed before the buffers
     // whose addresses it captured are released.
@@ -22,6 +35,10 @@ pub struct CodePredictorSession<'a> {
 impl<'a> CodePredictorSession<'a> {
     pub fn new(predictor: &'a CodePredictor) -> Self {
         Self {
+            #[cfg(all(feature = "vulkan", candle_frame))]
+            pass: None,
+            #[cfg(all(feature = "vulkan", candle_frame))]
+            warmed: 0,
             predictor,
             #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
             graph: super::graph::AcousticGraph::new(&predictor.device),
@@ -61,6 +78,72 @@ impl<'a> CodePredictorSession<'a> {
                 .get_codec_embeddings_sum_from_tensor(semantic_embed, &codes)?;
             return Ok((codes, sum));
         }
+        #[cfg(all(feature = "vulkan", candle_frame))]
+        if let candle_core::Device::Vulkan(dev) = &self.predictor.device
+            && std::env::var_os("TALECHIME_CP_REPLAY").is_some_and(|v| v == "1")
+            && !talker_hidden.track_op()
+            && !semantic_embed.track_op()
+            && talker_hidden.dims().starts_with(&[1, 1])
+            && semantic_embed.dims().starts_with(&[1, 1])
+            && self
+                .caches
+                .iter()
+                .all(|x| matches!(x, AnyKVCache::PreAlloc(_)))
+            && talker_hidden.rank() == 3
+            && semantic_embed.rank() == 3
+        {
+            self.warmed += 1;
+            if let Some(pass) = &mut self.pass {
+                if pass.h.shape() == talker_hidden.shape()
+                    && pass.s.shape() == semantic_embed.shape()
+                {
+                    pass.h.slice_set(&talker_hidden.contiguous()?, 0, 0)?;
+                    pass.s.slice_set(&semantic_embed.contiguous()?, 0, 0)?;
+                    // Session owns the persistent inputs, outputs, KV buffers
+                    // and the predictor borrow. Copies escape this frame.
+                    if unsafe { pass.graph.replay()? } {
+                        if std::env::var_os("TALECHIME_TRACE_FRAME").is_some() {
+                            eprintln!("CP replay");
+                        }
+                        return Ok((pass.codes.force_contiguous()?, pass.sum.force_contiguous()?));
+                    }
+                }
+                self.pass = None;
+            }
+            if self.warmed >= 3 && (self.warmed <= 6 || self.warmed.is_multiple_of(16)) {
+                let h = talker_hidden.force_contiguous()?;
+                let s = semantic_embed.force_contiguous()?;
+                let dev = dev.clone();
+                let ((codes, sum), graph) = unsafe {
+                    candle_core::vulkan_backend::shaders::capture_frame(&dev, || {
+                        self.eager_sum(&h, &s)
+                    })?
+                };
+                if std::env::var_os("TALECHIME_TRACE_FRAME").is_some() {
+                    eprintln!("CP capture {}", graph.is_some());
+                }
+                if let Some(graph) = graph {
+                    let result = (codes.force_contiguous()?, sum.force_contiguous()?);
+                    self.pass = Some(VkPass {
+                        graph,
+                        h,
+                        s,
+                        codes,
+                        sum,
+                    });
+                    return Ok(result);
+                }
+                return Ok((codes, sum));
+            }
+        }
+        self.eager_sum(talker_hidden, semantic_embed)
+    }
+
+    fn eager_sum(
+        &mut self,
+        talker_hidden: &Tensor,
+        semantic_embed: &Tensor,
+    ) -> Result<(Tensor, Tensor)> {
         let mut embeddings = Vec::with_capacity(self.predictor.config.num_code_groups);
         embeddings.push(semantic_embed.clone());
         let codes = self.predictor.generate_inner(
