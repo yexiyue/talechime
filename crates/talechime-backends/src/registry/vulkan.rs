@@ -212,13 +212,22 @@ pub(super) async fn calibrate(
     model: &ResolvedModel,
     voice: &str,
     progress: mpsc::Sender<Event>,
+    compare_auto: bool,
 ) -> Result<String> {
-    tokio::time::timeout(LIMIT, CALIBRATION.scope((), job(model, voice, progress)))
-        .await
-        .context("Vulkan calibration timed out")?
+    tokio::time::timeout(
+        LIMIT,
+        CALIBRATION.scope((), job(model, voice, progress, compare_auto)),
+    )
+    .await
+    .context("Vulkan calibration timed out")?
 }
 
-async fn job(model: &ResolvedModel, voice: &str, progress: mpsc::Sender<Event>) -> Result<String> {
+async fn job(
+    model: &ResolvedModel,
+    voice: &str,
+    progress: mpsc::Sender<Event>,
+    compare_auto: bool,
+) -> Result<String> {
     let start = Instant::now();
     validate_storage_paths(&model.root, &model.cache, model.downloads.cache_dir())?;
     ensure!(
@@ -289,31 +298,40 @@ async fn job(model: &ResolvedModel, voice: &str, progress: mpsc::Sender<Event>) 
     } else {
         (baseline, None, None, None)
     };
-    // Resolve the same healthy non-Vulkan choice as ordinary calibrated Auto,
-    // including its own cache and fallback. No recovery during measurements.
-    status("comparing Vulkan with the current automatic backend");
-    let options = PrepareOptions {
-        device: Device::Auto,
-        calibrate: true,
-        recovery: false,
-        voice: Some(voice.into()),
+    let (selected, automatic) = if compare_auto {
+        // Resolve the same healthy non-Vulkan choice as ordinary calibrated Auto,
+        // including its own cache and fallback. No recovery during measurements.
+        status("comparing Vulkan with the current automatic backend");
+        let options = PrepareOptions {
+            device: Device::Auto,
+            calibrate: true,
+            recovery: false,
+            voice: Some(voice.into()),
+        };
+        let (preferred, selected) = model
+            .prepare_inner(options, progress.clone(), false, false)
+            .await?;
+        let automatic = work.compare(&*preferred, &*winner, true, check).await?;
+        (Some(selected), Some(automatic))
+    } else {
+        (None, None)
     };
-    let (preferred, selected) = model
-        .prepare_inner(options, progress.clone(), false, false)
-        .await?;
-    let automatic = work.compare(&*preferred, &*winner, true, check).await?;
-    drop((preferred, winner));
+    drop(winner);
     target.device.synchronize()?;
     ensure!(
         initial == condition(model, voice)?,
         "calibration reference changed"
     );
-    let auto_key = automatic
-        .accepted
-        .then(|| comparator(&model.calibration_key(), selected));
-    // A losing candidate cannot displace an existing explicit optimization.
-    let publish = snapshot.is_some()
-        || (auto_key.is_some() && previous.as_ref().is_none_or(|p| p.snapshot.is_none()));
+    let auto_key = selected
+        .zip(automatic.as_ref())
+        .filter(|(_, comparison)| comparison.accepted)
+        .map(|(device, _)| comparator(&model.calibration_key(), device));
+    let publish = should_publish(
+        previous.as_ref(),
+        snapshot.is_some(),
+        auto_key.is_some(),
+        compare_auto,
+    );
     if publish {
         if let Some(snapshot) = &snapshot {
             Plan::load(&model.cache, &target.profile, snapshot)?;
@@ -328,13 +346,47 @@ async fn job(model: &ResolvedModel, voice: &str, progress: mpsc::Sender<Event>) 
         "candidate_load_seconds": candidate_load_seconds, "memory_budget_bytes": budget,
         "preferred": selected, "plan_comparison": plans, "auto_comparison": automatic,
         "candidate_changed": changed,
-        "review_required": plans.as_ref().is_some_and(|plan| !plan.same_audio) || !automatic.same_audio,
+        "review_required": plans.as_ref().is_some_and(|plan| !plan.same_audio) || automatic.as_ref().is_some_and(|result| !result.same_audio),
+        "compared_auto": compare_auto,
         "published": publish, "elapsed_seconds": start.elapsed().as_secs_f64()
     }).to_string())
 }
 
+// A single record binds the snapshot and the Auto decision. A plan-only
+// trial cannot carry an Auto decision across snapshots or invalidate it.
+fn should_publish(
+    previous: Option<&store::Record>,
+    snapshot: bool,
+    auto_accepted: bool,
+    compare_auto: bool,
+) -> bool {
+    if !compare_auto {
+        return snapshot && previous.is_none_or(|record| record.automatic.is_none());
+    }
+    snapshot || (auto_accepted && previous.is_none_or(|record| record.snapshot.is_none()))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plan_only_preserves_auto_and_requires_a_winning_snapshot() {
+        let mut prior = store::Record {
+            key: "model".into(),
+            generation: 1,
+            snapshot: None,
+            automatic: Some("device".into()),
+        };
+        assert!(!should_publish(None, false, false, false));
+        assert!(should_publish(None, true, false, false));
+        assert!(!should_publish(Some(&prior), true, false, false));
+        prior.snapshot = Some("old".into());
+        assert!(!should_publish(Some(&prior), true, false, false));
+        assert!(!should_publish(Some(&prior), false, true, true));
+        assert!(should_publish(Some(&prior), true, true, true));
+        prior.automatic = None;
+        assert!(should_publish(Some(&prior), true, false, false));
+    }
+
     use super::*;
     #[test]
     fn explicit_and_auto_require_different_evidence() {

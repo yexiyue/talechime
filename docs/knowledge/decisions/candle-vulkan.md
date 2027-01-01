@@ -98,3 +98,15 @@ cargo test --locked -p talechime-voxcpm -p talechime-omnivoice --no-default-feat
 ## 2027-01-01 · Windows Radeon 半精度与计划身份
 
 [RX 9060 XT 实测](../../records/tts-core/radeon-gfx1200-2027-01-01.md)发现 packHalf2x16 与最近偶数舍入不一致。Candle 1043dff9 在逻辑设备实际执行动态输入探针，必要时改用整数舍入，计划身份包含探测结果。模型修订与设备相同也不能直接沿用此前的调优记录。校准后用 native_probe 的 accepted_vulkan_plan 复核实际加载，缺失时不得算作已使用候选。
+
+## 2027-01-02 · 仅校准显式 Vulkan
+
+在 RX 9060 XT 上，显存可以容纳候选，系统只有约 15 GiB 可用物理内存总量。另载入 Auto 的 CPU 模型时可用内存一度降到 594 MiB，测试保护中止。复测使用 `calibrate-vulkan --vulkan-only` 或 `ResolvedModel::calibrate_vulkan_plan`。该模式仍保留形状采集、隔离调优、同设备默认与候选比较和逐样 PCM 门槛，跳过 Auto 的模型准备与比较。它不能决定 Auto 的优先级，也不覆盖包含 Auto 资格的旧记录。候选未改变时没有第二组计划成绩。需要评估 Auto 的环境继续用完整校准。
+
+`compared_auto=false` 时 `preferred` 和 `auto_comparison` 均为空。仅当 `published=true` 且探针复核实际加载同一计划，才记录为生效。详见[三机与 Radeon 复测](../../records/tts-core/radeon-gfx1200-abba-2027-01-02.md)。
+
+## 2027-01-02 · 超出融合注意力上限的批量半精度乘法
+
+在 RX 9060 XT 上单独复测 OmniVoice 校准长句的第二句，键数为 267。现有融合路径的上限为 256。额外诊断抓到 1792 次 F16 矩阵乘法主机回退，整次合成累计下载约 20.8 GiB。此数为传输量，不能解释为驻留显存。
+
+[手动注意力](../../../crates/omnivoice/src/stage0_qwen3.rs)中每个头使用各自的 K 和 V。固定修订的 [shaders::matmul](https://github.com/yexiyue/candle/blob/66a38f2dcc3561f1133691a1918b1364ea468476/candle-core/src/vulkan_backend/shaders.rs) 与 [act_matmul](https://github.com/yexiyue/candle/blob/66a38f2dcc3561f1133691a1918b1364ea468476/candle-core/src/vulkan_backend/qgpu.rs) 要求两边为 F32。投影用的 dense_matmul 要求右侧矩阵在批次维上共享，不能处理这种按头变化的右操作数。上述路径都不适用时，会在[存储层](https://github.com/yexiyue/candle/blob/66a38f2dcc3561f1133691a1918b1364ea468476/candle-core/src/vulkan_backend/mod.rs)回读操作数。仅降低小算子门槛无法补齐该能力。下一轮应单独验证通用的批量半精度乘法与掩码布局，逐层比较打分、归一化、声码和波形。扩宽融合路径改变了输出，因此本轮保留原有上限。

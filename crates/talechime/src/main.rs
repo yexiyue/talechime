@@ -33,6 +33,9 @@ enum Commands {
         /// Installed voice ID. Use a fixed reference for VoxCPM2.
         #[arg(long)]
         voice: String,
+        /// Only compare explicit Vulkan plans. Leave Auto selection untouched.
+        #[arg(long)]
+        vulkan_only: bool,
     },
     /// List synthesis models, devices, built-in voices and generation parameters. No downloads.
     Models {
@@ -187,6 +190,7 @@ async fn main() -> anyhow::Result<()> {
         backend,
         model,
         voice,
+        vulkan_only,
     }) = args.command
     {
         let resolved = resources.resolve(&backend, Some(&model))?;
@@ -204,7 +208,14 @@ async fn main() -> anyhow::Result<()> {
                     }
                 }
             };
-            let (report, ()) = tokio::join!(resolved.calibrate_vulkan(&voice, tx), drain);
+            let calibrate = async {
+                if vulkan_only {
+                    resolved.calibrate_vulkan_plan(&voice, tx).await
+                } else {
+                    resolved.calibrate_vulkan(&voice, tx).await
+                }
+            };
+            let (report, ()) = tokio::join!(calibrate, drain);
             println!("{}", report?);
             Ok(())
         })

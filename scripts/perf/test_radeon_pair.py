@@ -128,6 +128,16 @@ class PairTest(unittest.TestCase):
             probe.assert_not_called()
             self.assertFalse(out.exists())
 
+    def test_relative_data_root_is_absolute_when_starting_native_probe(self):
+        args = SimpleNamespace(model="qwen", text="short", ordinal=1,
+                               vulkan=(Path("vk.exe"), Path("homes/vk/data")),
+                               vulkan_home=None)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(pair.subprocess, "Popen", side_effect=OSError("stop")) as start, \
+                self.assertRaisesRegex(OSError, "stop"):
+            pair.run(args, Path(tmp), "test")
+        self.assertEqual(start.call_args.args[0][2], Path("homes/vk/data").resolve())
+
     def test_reject_different_model(self):
         wrong = dict(loaded_backend="qwen", loaded_model="1.7b-base")
         proc = SimpleNamespace(stdout=io.StringIO(json.dumps(wrong)))
@@ -140,6 +150,15 @@ class PairTest(unittest.TestCase):
         proc = SimpleNamespace(stdin=io.StringIO(), stdout=[json.dumps(row)])
         with self.assertRaises(ValueError):
             step(proc, "rocm", 1, io.StringIO())
+
+    def test_rocm_release_failure_invalidates_sample(self):
+        row = sample("rocm", 1)
+        row["rocm"]["free_failures"] = 0
+        pair.validate_sample(row, "rocm", 1)
+        for value in (1, -1, False, None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "buffer release"):
+                row["rocm"]["free_failures"] = value
+                pair.validate_sample(row, "rocm", 1)
 
     def test_hip_only_is_valid_without_rocblas(self):
         row = sample("rocm", 1)

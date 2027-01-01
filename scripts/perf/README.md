@@ -195,3 +195,18 @@ seven, stride one, padding three, groups one, and time length at least eight and
 divisible by eight. Other configurations use original Conv1d. Verify complete
 fixed-code decoder outputs and short/long native codes and F32/PCM16 WAVs before
 retention; local component bits alone are insufficient.
+
+## 同卡语音生成矩阵
+
+以独立 Release 探针、相同模型文件及参考条件在空闲设备测量。每侧冷合成一次、预热两次，A 为 Vulkan，B 为同卡原生。执行 ABBA 三组。脚本从两侧逐轮 JSONL 重新计算中位数和最近秩 P95。只接受固定种子 42、单段自然结束和规定的参考条件。原生和 Vulkan 可能产生不同长度，速度比取两侧逐轮实时倍速中位数之比。固定工作量诊断与自然结束分开。
+
+```sh
+python3 scripts/perf/gpu_matrix.py \
+  --pair "RX 9060 XT" rocm "$RX_PAIR" \
+  --pair "Apple M4 Pro" metal "$M4_PAIR" \
+  --pair "RTX 5070" cuda "$RTX_PAIR" --out "$RUN/matrix.csv"
+```
+
+每个目录应包含该组的 `summary.json`、`vulkan.jsonl` 和原生后端同名 JSONL。矩阵生成器不会重新枚举显卡。测量时先核对物理设备，避免将不同机器的日志放在一起。Windows Radeon 使用 `radeon_pair.py` 的 PCI 或 PnP 与 UUID 配对验证。其他平台在调用 `radeon_pair.run(args, output, uuid, details, native=...)` 前核对原生设备和 Vulkan UUID，单设备 Mac 可固定 MoltenVK ICD 并传入空 UUID。将模型、句长、原生后端、设备名、种子、预热数和顺序随 details 一并保存。Metal 和 CUDA 只提供实际测得的时延，不填入 HIP 计数。
+
+显式 Vulkan 校准可使用 `calibrate-vulkan --vulkan-only`。有新计划写入才用 `--require-plan` 复测，分开保存默认与候选记录。此选项跳过 Auto 对照，不能据此切换 Auto。原始记录、权重、参考与试听 WAV 保留在仓库外。

@@ -254,11 +254,18 @@ def validate_sample(row, backend, index, model=None):
     if (not duration or not elapsed or row["first_pcm_ms"] > elapsed or not row["rtf"]
             or not math.isclose(row["rtf"], elapsed / 1000 / duration)):
         raise ValueError("inconsistent probe timings")
+    # Metal and CUDA expose timing, device and completion, but no HIP counters.
+    if backend in ("metal", "cuda"):
+        return
     counters, keys = ((row, VK_COUNTERS) if backend == "vulkan"
                       else (row.get("rocm"), ROCM_COUNTERS))
     if not isinstance(counters, dict) or any(
             type(counters.get(k)) is not int or counters[k] < 0 for k in keys):
         raise ValueError(f"invalid {backend} counters")
+    if backend == "rocm" and "free_failures" in counters:
+        failures = counters["free_failures"]
+        if type(failures) is not int or failures != 0:
+            raise ValueError("invalid ROCm buffer release result")
     if backend == "vulkan" and not counters["vk_dispatch"]:
         raise ValueError("no Vulkan activity")
     if backend == "rocm" and not (counters["hip_dispatch"] or counters["rocblas"]):
@@ -280,14 +287,17 @@ def step(process, backend, index, log, model=None):
     raise RuntimeError(f"{backend} stopped before iteration {index}, see stderr log")
 
 
-def run(args, output, uuid, details=None):
+def run(args, output, uuid, details=None, *, native="rocm"):
+    """Run resident ABBA after the caller has verified physical adapter identity."""
+    if native not in ("metal", "cuda", "rocm"):
+        raise ValueError("unsupported native backend")
     if details is None:
         details = {}
     cold = details["cold"] = {}
     references = {}
     model, voice = MODELS[args.model]
     sessions = []
-    rows = {"vulkan": [], "rocm": []}
+    rows = {"vulkan": [], native: []}
     with ExitStack() as stack:
         if args.model == "voxcpm":
             for name in rows:
@@ -307,13 +317,19 @@ def run(args, output, uuid, details=None):
             # native_probe runs iteration zero immediately, then gates each repeat.
             repeats = WARMUPS + ORDER.count("A" if name == "vulkan" else "B")
             env.update(TALECHIME_PROBE_GATE="1", TALECHIME_PROBE_REPEATS=str(repeats),
-                       CANDLE_VULKAN_DEVICE="uuid:" + uuid, TALECHIME_PROBE_MODEL=model,
-                       TALECHIME_ROCM_DEVICE=str(args.ordinal),
+                       TALECHIME_PROBE_MODEL=model,
                        CANDLE_CACHE_DIR=str(output / (name + "-cache")),
                        TALECHIME_PROBE_PARAMS='{"language":"zh"}' if args.model == "omnivoice" else "{}")
+            if uuid:
+                env["CANDLE_VULKAN_DEVICE"] = "uuid:" + uuid
+            if native == "rocm":
+                env["TALECHIME_ROCM_DEVICE"] = str(args.ordinal)
             err = stack.enter_context((output / f"{name}.err").open("wb"))
             log = stack.enter_context((output / f"{name}.jsonl").open("w", encoding="utf8"))
-            cmd = [exe, args.model, data, output / f"{name}.wav", name, TEXT[args.text], voice]
+            # The engine rejects relative storage paths. Keep CLI paths relative to
+            # the caller until staged references have been selected.
+            cmd = [exe, args.model, data.resolve(), output / f"{name}.wav",
+                   name, TEXT[args.text], voice]
             p = stack.enter_context(subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf8"))
             stack.callback(lambda proc=p: proc.kill() if proc.poll() is None else None)
@@ -351,7 +367,7 @@ def summarize(rows, *, detailed=False):
         metrics = {}
         keys = ("first_pcm_ms", "generate_ms", "audio_seconds", "rtf", "speed_x")
         if detailed:
-            keys += VK_COUNTERS if name == "vulkan" else ROCM_COUNTERS
+            keys += {"vulkan": VK_COUNTERS, "rocm": ROCM_COUNTERS}.get(name, ())
         for key in keys:
             if key == "speed_x":
                 values = sorted(1 / x["rtf"] for x in samples)

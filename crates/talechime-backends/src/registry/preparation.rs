@@ -29,13 +29,32 @@ impl ResolvedModel {
         voice: &str,
         progress: mpsc::Sender<Event>,
     ) -> anyhow::Result<String> {
+        self.calibrate_vulkan_inner(voice, progress, true).await
+    }
+
+    /// Compare explicit Vulkan plans without loading the Auto backend.
+    /// Never grants Auto eligibility or replaces an accepted Auto record.
+    pub async fn calibrate_vulkan_plan(
+        &self,
+        voice: &str,
+        progress: mpsc::Sender<Event>,
+    ) -> anyhow::Result<String> {
+        self.calibrate_vulkan_inner(voice, progress, false).await
+    }
+
+    async fn calibrate_vulkan_inner(
+        &self,
+        voice: &str,
+        progress: mpsc::Sender<Event>,
+        compare_auto: bool,
+    ) -> anyhow::Result<String> {
         #[cfg(any(
             feature = "qwen-vulkan",
             feature = "voxcpm-vulkan",
             feature = "omnivoice-vulkan"
         ))]
         {
-            super::vulkan::calibrate(self, voice, progress).await
+            super::vulkan::calibrate(self, voice, progress, compare_auto).await
         }
         #[cfg(not(any(
             feature = "qwen-vulkan",
@@ -43,7 +62,7 @@ impl ResolvedModel {
             feature = "omnivoice-vulkan"
         )))]
         {
-            let _ = (voice, progress);
+            let _ = (voice, progress, compare_auto);
             anyhow::bail!("Vulkan calibration is not compiled")
         }
     }

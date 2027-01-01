@@ -1,6 +1,6 @@
 # Windows Radeon 独显的 ROCm 实验构建
 
-2027-01-01。适用于两个仓库的 `feat/gpu-inference` 分支。基线为 TaleChime `a290acd` 和 Candle `f507043e`，与 Windows 的 `perf/rtx-vulkan` 分开。TaleChime 根补丁和锁文件统一使用 [Candle 1043dff9](https://github.com/yexiyue/candle/blob/1043dff951eba81e5894f9658731d3d5648fbe4b/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
+2027-01-02 更新。适用于两个仓库的 `feat/gpu-inference` 分支。2027-01-02 同卡对照的旧版基线为 TaleChime `fc84f0e5` 和 Candle `1043dff9`。TaleChime 根补丁和锁文件统一使用 [Candle 66a38f2d](https://github.com/yexiyue/candle/blob/66a38f2dcc3561f1133691a1918b1364ea468476/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
 
 ## 构建与排错
 
@@ -37,6 +37,12 @@ Copy-Item $probe "$release\examples"
 
 - [RX 9060 XT 实测](../../records/tts-core/radeon-gfx1200-2027-01-01.md)补充 gfx1200 的计算证据与 Vulkan 舍入修复。系统目录的旧 HIP 运行库可能优先于 PATH。使用专用目录放置匹配的运行库和可执行文件，保留 SDK 布局与许可，启动时复核探针报告的版本。
 
+## Windows 临时缓冲复用
+
+[同卡对照](../../records/tts-core/radeon-gfx1200-abba-2027-01-02.md)覆盖三模型、两种句长、默认 Vulkan、纯 HIP 和 rocBLAS。ROCm 在模型端继续使用原来的设备接口。Candle 仅在同一设备实例及同一有序流上复用同字节数的短期存储。Windows 的默认路径需支持流序分配、同步时不修剪、内存池保留阈值至少 32 MiB。每个设备缓存上限 32 MiB、256 块，单块最多 4 MiB。同步和显存不足时会清空复用缓存。驱动池与库工作区还会单独占用显存。
+
+若显存紧张或怀疑复用导致输出变化，在启动前设置 `CANDLE_ROCM_REUSE=0` 并用新进程复测。对比同一模型与同一输入的每轮 WAV 摘要、结束原因及释放失败计数。切换 Candle 修订后重新生成参考特征，不搬运旧缓存。显式同步次数未覆盖阻塞复制。定位重复的 CPU 回退请单独采样，保留无诊断开销的正式计时组。
+
 ## 真机验收
 
 准备已验证的本地资源。调用格式为 `native_probe.exe backend application-data-root output.wav rocm text voice`。可用 `TALECHIME_PROBE_REPEATS` 指定次数。逐轮 JSON 的 `rocm` 字段记录 HIP 提交、rocBLAS 调用、显式同步和双向传输字节。同步复制不计入显式同步。诊断时可临时开启 `CANDLE_ROCM_TRACE=1`，计时前关闭。流结束不能证明模型自然终止，需另核对模型结束原因。
@@ -61,3 +67,9 @@ python scripts/perf/radeon_pair.py --vulkan $vkProbe $vkData --rocm $hipProbe $h
 2. 用同一 Vulkan HOME、同一二进制修订及音色执行 `talechime calibrate-vulkan`。只在候选被接受后用 `--require-plan <id>` 测该方案。应用记录位于 HOME 下的 `.talechime/cache`，Candle 着色器缓存另行隔离。校准记录可能只接受默认方案用于 Auto，检查实际加载的 plan ID，不能仅凭生成候选或 published 判断。
 3. Vulkan 未提供 PCI 扩展时，脚本要求 Windows PnP 的显示设备实例、位置、厂商与设备 ID 唯一对应，并用 UUID 固定后续进程。缺证据或冲突时停止。
 4. 在 Mac 或 Windows 将输出置于“阶段/模型-句长”下。可附加脱敏的 samples.jsonl 整组监控。运行 `python scripts/perf/radeon_report.py --root results --env environment.txt --out report.html`。报告内嵌配对音频，A/B 隐藏界面标签，不能视为人工验收。不要把报告、缓存、原始日志或音频提交到仓库。
+
+## 2027-01-02 · 调度与缓冲复用
+
+Windows 上复用只适用于同一设备的有序流和精确尺寸。每块至多 4 MiB，总计至多 32 MiB、256 块。关闭试验时在初始化前设置 `CANDLE_ROCM_REUSE=0`，单独重启探针进程。显式设备同步清空缓存，有缓存时发生显存不足会先清理并重试一次。设备缓冲高水位、整卡驻留和 HIP 默认池保留量分别核对。释放失败计数非零的样本不进入对照。
+
+用相同二进制的开关隔离单项收益，再用独立进程同卡配对判断最终表现。三模型固定参考和逐轮 WAV 复核见[三平台实测](../../records/tts-core/radeon-gfx1200-abba-2027-01-02.md)。Windows 异步复制和清零的增益不稳定。长序列融合注意力上限实验中，Vulkan 和 ROCm 的速度变化方向相反，且都改变了输出。保留各后端已有资格判断，不能仅以分派数下降推导性能或正确性。
