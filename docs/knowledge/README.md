@@ -84,3 +84,5 @@
 [RTX 5070 跨帧重放与随机采样](../records/tts-core/rtx5070-vulkan-frame-sampling-2027-01-01.md)记录固定地址重放的声学码差异、FP16 融合和去噪对照，包含三轮 CUDA 配对数据。
 
 [Windows Vulkan 显存与 CPU 回退](../records/tts-core/rtx5070-vulkan-placement-2027-01-01.md)记录独显 BAR 与共享内存的区别、AMD 半精度舍入问题、三模型常驻交替测试和独立进程 CUDA 对照。
+
+[Windows Vulkan 采样、解码器投影与局部复制](../records/tts-core/rtx5070-vulkan-decoder-2027-01-01.md)记录 Qwen 并列值处理、VoxCPM2 长句回退及实验开关、同卡 CUDA 三轮复测与音质检查。
