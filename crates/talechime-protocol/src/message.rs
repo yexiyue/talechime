@@ -39,6 +39,8 @@ pub enum Device {
     Cuda,
     /// Opt-in local GPU execution on supported models.
     Vulkan,
+    /// Explicit AMD HIP execution on a qualified adapter.
+    Rocm,
 }
 
 /// Model-independent user preferences.
@@ -475,4 +477,14 @@ mod voice_command_tests {
         let encoded = serde_json::to_string(&event).unwrap();
         assert!(encoded.contains("\"voice_ready\""), "{encoded}");
     }
+}
+
+#[test]
+fn rocm_is_explicit_and_round_trips() {
+    assert_eq!(Device::default(), Device::Auto);
+    assert_eq!(serde_json::to_string(&Device::Rocm).unwrap(), r#""rocm""#);
+    assert_eq!(
+        serde_json::from_str::<Device>(r#""rocm""#).unwrap(),
+        Device::Rocm
+    );
 }

@@ -317,9 +317,10 @@ impl Model {
     ) -> Option<String> {
         let execution = match device {
             Device::Cpu | Device::Metal(_) | Device::Cuda(_) => format!("{:?}", device.location()),
+            #[cfg(feature = "rocm")]
+            Device::Rocm(gpu) => gpu.cache_identity().ok()?,
             #[cfg(feature = "vulkan")]
             Device::Vulkan(gpu) => format!("vulkan:{:?}:{:?}", gpu.profile_key()?, gpu.plan_id()),
-            #[cfg(not(feature = "vulkan"))]
             #[allow(unreachable_patterns)] // Another crate may enable Vulkan in Candle.
             _ => return None,
         };

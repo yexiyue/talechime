@@ -149,12 +149,25 @@ pub(crate) fn sample_with_id(
     config: &GenerationConfig,
     ctx: &mut SamplingContext,
 ) -> Result<(Tensor, u32)> {
-    #[cfg(feature = "vulkan")]
-    if logits.device().is_vulkan() && ctx.seeded && config.top_k == 50 && config.temperature >= 0.01
+    #[cfg(any(feature = "rocm", feature = "vulkan"))]
+    type Sampler = fn(&Tensor, f32, f32, f32) -> candle_core::Result<Option<Tensor>>;
+    #[cfg(any(feature = "rocm", feature = "vulkan"))]
+    let gpu_sampler: Option<Sampler> = match logits.device() {
+        #[cfg(feature = "rocm")]
+        candle_core::Device::Rocm(_) => Some(candle_core::rocm_backend::fused::sample50),
+        #[cfg(feature = "vulkan")]
+        candle_core::Device::Vulkan(_) => Some(candle_core::vulkan_backend::shaders::try_sample50),
+        _ => None,
+    };
+    #[cfg(any(feature = "rocm", feature = "vulkan"))]
+    if let Some(sample) = gpu_sampler
+        && ctx.seeded
+        && config.top_k == 50
+        && config.temperature >= 0.01
     {
         let saved = ctx.state;
         let draw = ctx.rand_f32();
-        if let Some(token) = candle_core::vulkan_backend::shaders::try_sample50(
+        if let Some(token) = sample(
             &logits.to_dtype(DType::F32)?,
             config.temperature as f32,
             config.top_p as f32,
@@ -169,8 +182,8 @@ pub(crate) fn sample_with_id(
     }
     // Keep greedy tokens on the same device for embedding lookup. Only EOS
     // control needs a host scalar. Stochastic sampling keeps the shared CDF.
-    #[cfg(feature = "vulkan")]
-    if logits.device().is_vulkan() && config.temperature == 0.0 {
+    #[cfg(any(feature = "rocm", feature = "vulkan"))]
+    if gpu_sampler.is_some() && config.temperature == 0.0 {
         let token = greedy_sample(&logits.to_dtype(DType::F32)?)?;
         let id = token.reshape(())?.to_scalar::<u32>()?;
         return Ok((token, id));
@@ -423,6 +436,18 @@ pub fn apply_repetition_penalty_with_mask(
         return Ok(logits.clone());
     }
 
+    #[cfg(feature = "rocm")]
+    if logits.device().is_rocm() {
+        let scale = penalty as f32;
+        if let Some(scaled) = candle_core::rocm_backend::fused::masked_sign_scale(
+            logits,
+            penalty_mask,
+            scale.recip(),
+            scale,
+        )? {
+            return Ok(scaled);
+        }
+    }
     #[cfg(feature = "vulkan")]
     if logits.device().is_vulkan() {
         let scale = penalty as f32;

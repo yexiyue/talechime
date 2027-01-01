@@ -13,10 +13,12 @@ async fn run() -> anyhow::Result<()> {
             ("qwen", cfg!(feature = "qwen")),
             ("qwen-metal", cfg!(feature = "qwen-metal")),
             ("qwen-vulkan", cfg!(feature = "qwen-vulkan")),
+            ("qwen-rocm", cfg!(feature = "qwen-rocm")),
             ("qwen-cuda", cfg!(feature = "qwen-cuda")),
             ("voxcpm", cfg!(feature = "voxcpm")),
             ("voxcpm-metal", cfg!(feature = "voxcpm-metal")),
             ("voxcpm-vulkan", cfg!(feature = "voxcpm-vulkan")),
+            ("voxcpm-rocm", cfg!(feature = "voxcpm-rocm")),
             ("voxcpm-cuda", cfg!(feature = "voxcpm-cuda")),
             ("kokoro", cfg!(feature = "kokoro")),
             ("kokoro-metal", cfg!(feature = "kokoro-metal")),
@@ -30,6 +32,7 @@ async fn run() -> anyhow::Result<()> {
             ("omnivoice", cfg!(feature = "omnivoice")),
             ("omnivoice-metal", cfg!(feature = "omnivoice-metal")),
             ("omnivoice-vulkan", cfg!(feature = "omnivoice-vulkan")),
+            ("omnivoice-rocm", cfg!(feature = "omnivoice-rocm")),
             ("omnivoice-cuda", cfg!(feature = "omnivoice-cuda")),
             ("moss-nano-candle", cfg!(feature = "moss-nano-candle")),
             (
@@ -64,7 +67,7 @@ async fn run() -> anyhow::Result<()> {
     }
     anyhow::ensure!(
         args.len() >= 7,
-        "backend application-data-root output.wav cpu|cuda|metal|vulkan text voice"
+        "backend application-data-root output.wav cpu|cuda|metal|vulkan|rocm text voice"
     );
     let directory = PathBuf::from(&args[2]);
     let text = if let Some(path) = args[5].strip_prefix('@') {
@@ -76,6 +79,7 @@ async fn run() -> anyhow::Result<()> {
         "cpu" => talechime_protocol::Device::Cpu,
         "cuda" => talechime_protocol::Device::Cuda,
         "metal" => talechime_protocol::Device::Metal,
+        "rocm" => talechime_protocol::Device::Rocm,
         "vulkan" => talechime_protocol::Device::Vulkan,
         _ => anyhow::bail!("invalid device"),
     };
@@ -174,6 +178,12 @@ async fn run() -> anyhow::Result<()> {
             let mut line = String::new();
             anyhow::ensure!(std::io::stdin().read_line(&mut line)? > 0, "gate closed");
         }
+        #[cfg(any(
+            feature = "qwen-rocm",
+            feature = "voxcpm-rocm",
+            feature = "omnivoice-rocm"
+        ))]
+        let rocm_start = candle_core::rocm_backend::counters();
         let before = vulkan_counts();
         let started = Instant::now();
         let style = std::env::var("NOVEL_TTS_PROBE_STYLE").ok();
@@ -238,6 +248,20 @@ async fn run() -> anyhow::Result<()> {
         let audio = audio.ok_or_else(|| anyhow::anyhow!("empty PCM"))?;
         let generate_ms = started.elapsed().as_millis();
         let after = vulkan_counts();
+        let rocm: Option<serde_json::Value> = None;
+        #[cfg(any(
+            feature = "qwen-rocm",
+            feature = "voxcpm-rocm",
+            feature = "omnivoice-rocm"
+        ))]
+        let rocm = if device == talechime_protocol::Device::Rocm {
+            let end = candle_core::rocm_backend::counters();
+            Some(
+                serde_json::json!({"hip_dispatch":end.hip_dispatch-rocm_start.hip_dispatch,"rocblas":end.rocblas-rocm_start.rocblas,"explicit_sync":end.sync-rocm_start.sync,"upload_bytes":end.upload-rocm_start.upload,"download_bytes":end.download-rocm_start.download}),
+            )
+        } else {
+            rocm
+        };
         let duration =
             audio.samples.len() as f64 / audio.sample_rate as f64 / audio.channels as f64;
         let spec = hound::WavSpec {
@@ -277,7 +301,7 @@ async fn run() -> anyhow::Result<()> {
         )?;
         println!(
             "{}",
-            serde_json::json!({"backend":args[1],"device":format!("{device:?}"),"load_ms":load_ms,"first_pcm_ms":first,"generate_ms":generate_ms,"audio_seconds":duration,"segments":segments.len(),"rtf":generate_ms as f64 / 1000.0 / duration,"stream_end":true,"model_eos":"not_exposed","iteration":iteration,"vk_dispatch":after.0-before.0,"vk_submit":after.1-before.1,"vk_host_wait":after.2-before.2})
+            serde_json::json!({"backend":args[1],"device":format!("{device:?}"),"load_ms":load_ms,"first_pcm_ms":first,"generate_ms":generate_ms,"audio_seconds":duration,"segments":segments.len(),"rtf":generate_ms as f64 / 1000.0 / duration,"stream_end":true,"model_eos":"not_exposed","iteration":iteration,"rocm":rocm,"vk_dispatch":after.0-before.0,"vk_submit":after.1-before.1,"vk_host_wait":after.2-before.2})
         );
     }
     if std::env::var_os("NOVEL_TTS_PROBE_DROP_EARLY").is_some() {

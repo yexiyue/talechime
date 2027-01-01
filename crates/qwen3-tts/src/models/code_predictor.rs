@@ -619,6 +619,10 @@ impl CodePredictor {
 
 pub(crate) fn sum_codebook_embeddings(embeddings: &[Tensor]) -> Result<Tensor> {
     anyhow::ensure!(!embeddings.is_empty(), "empty codebook embeddings");
+    #[cfg(feature = "rocm")]
+    if let Some(sum) = candle_core::rocm_backend::fused::sum_tensors(embeddings)? {
+        return Ok(sum);
+    }
     let dtype = embeddings[0].dtype();
     #[cfg(feature = "vulkan")]
     if embeddings[0].device().is_vulkan()

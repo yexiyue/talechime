@@ -246,6 +246,7 @@ fn devices(list: &[Device]) -> String {
             Device::Metal => "metal",
             Device::Cuda => "cuda",
             Device::Vulkan => "vulkan",
+            Device::Rocm => "rocm",
         })
         .collect::<Vec<_>>()
         .join(",")

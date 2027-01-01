@@ -48,6 +48,10 @@ fn supports_sdpa(q: &Tensor, length: usize, causal: bool, offset: usize) -> bool
     if let candle_core::Device::Vulkan(device) = q.device() {
         return device.native_kernels_enabled();
     }
+    #[cfg(feature = "rocm")]
+    if q.device().is_rocm() {
+        return true;
+    }
     // Keep the CUDA single-query GEMM and its bit-exact packed-key path.
     q.device().is_cuda() && tokens > 1
 }

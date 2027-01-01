@@ -168,6 +168,8 @@ pub fn compiled_devices() -> Vec<Device> {
         Device::Cuda,
         #[cfg(all(feature = "omnivoice-metal", target_os = "macos"))]
         Device::Metal,
+        #[cfg(feature = "omnivoice-rocm")]
+        Device::Rocm,
         #[cfg(feature = "omnivoice-vulkan")]
         Device::Vulkan,
     ]

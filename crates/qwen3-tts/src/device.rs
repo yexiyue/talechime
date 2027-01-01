@@ -34,6 +34,8 @@ pub fn vulkan(index: usize) -> anyhow::Result<Device> {
 // Callers may supply a Candle device from another model in the same process.
 pub(crate) fn validate_device(device: &Device) -> anyhow::Result<()> {
     match device {
+        #[cfg(feature = "rocm")]
+        Device::Rocm(_) => Ok(()),
         Device::Cpu | Device::Cuda(_) | Device::Metal(_) => Ok(()),
         #[cfg(feature = "vulkan")]
         Device::Vulkan(gpu) => {
@@ -44,7 +46,6 @@ pub(crate) fn validate_device(device: &Device) -> anyhow::Result<()> {
             );
             Ok(())
         }
-        #[cfg(not(feature = "vulkan"))]
         #[allow(unreachable_patterns)] // Candle features are unified across model crates.
         _ => anyhow::bail!("device is not enabled for Qwen3-TTS"),
     }
@@ -69,6 +70,10 @@ pub fn parse_device(name: &str) -> anyhow::Result<Device> {
         "auto" => auto_device(),
         "cuda" => cuda(0),
         "metal" => metal(0),
+        #[cfg(feature = "rocm")]
+        "rocm" => Ok(Device::new_rocm(0)?),
+        #[cfg(feature = "rocm")]
+        name if name.starts_with("rocm:") => Ok(Device::new_rocm(name[5..].parse()?)?),
         "vulkan" => vulkan(0),
         name if name.starts_with("cuda:") => cuda(name[5..].parse()?),
         name if name.starts_with("vulkan:") => vulkan(name[7..].parse()?),
@@ -86,7 +91,8 @@ pub fn device_info(device: &Device) -> String {
         Device::Metal(_) => "Metal".to_string(),
         #[cfg(feature = "vulkan")]
         Device::Vulkan(_) => "Vulkan".to_string(),
-        #[cfg(not(feature = "vulkan"))]
+        #[cfg(feature = "rocm")]
+        Device::Rocm(_) => "ROCm".into(),
         #[allow(unreachable_patterns)]
         _ => "Unsupported".to_string(),
     }

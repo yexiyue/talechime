@@ -10,6 +10,7 @@ description = "Native Candle VoxCPM2 inference from the production GGUF weights"
 repository = "https://github.com/yexiyue/talechime"
 
 [features]
+rocm = ["candle-nn/rocm"]
 vulkan = ["candle-nn/vulkan"]
 default = []
 # Test-only codec replay. macOS now always enables Accelerate; retain the

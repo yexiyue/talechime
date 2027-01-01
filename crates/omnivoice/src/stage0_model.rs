@@ -1307,6 +1307,17 @@ fn predict_tokens_with_scoring_from_tensors(
         let confidence_scores = log_probs.max(candle_core::D::Minus1)?;
         return Ok((pred_tokens, confidence_scores.to_dtype(DType::F32)?));
     }
+    #[cfg(feature = "rocm")]
+    if log_probs.device().is_rocm() && class_temperature == 0.0 {
+        let ids = log_probs.argmax(candle_core::D::Minus1)?;
+        let scores = log_probs
+            .gather(
+                &ids.unsqueeze(candle_core::D::Minus1)?,
+                candle_core::D::Minus1,
+            )?
+            .squeeze(candle_core::D::Minus1)?;
+        return Ok((ids, scores.to_dtype(DType::F32)?));
+    }
     // Keep native U32 ids until position selection has consumed the scores.
     // Converting to I64 here drains Vulkan before the confidence reduction.
     #[cfg(feature = "vulkan")]

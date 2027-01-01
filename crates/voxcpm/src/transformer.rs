@@ -165,6 +165,10 @@ fn fused_residual(
     if on_vulkan(_x) {
         return candle_core::vulkan_backend::shaders::try_residual_norm(_y, _x, _w, _eps as f32);
     }
+    #[cfg(feature = "rocm")]
+    if _x.device().is_rocm() {
+        return candle_core::rocm_backend::fused::residual_norm(_y, _x, _w, _eps as f32);
+    }
     Ok(None)
 }
 
@@ -263,6 +267,8 @@ impl Transformer {
                 None => (q, k),
             };
             let (k, v) = match cache.as_mut() {
+                #[cfg(feature = "rocm")]
+                Some(c) if k.device().is_rocm() => c.append_preallocated(index, &k, &v)?,
                 Some(c) if on_vulkan(&k) => c.append_preallocated(index, &k, &v)?,
                 Some(c) => {
                     let pair = match &c.kv[index] {

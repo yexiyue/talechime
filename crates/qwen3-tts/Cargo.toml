@@ -10,6 +10,7 @@ description = "Local Candle inference library for Qwen3-TTS"
 repository = "https://github.com/yexiyue/talechime"
 
 [features]
+rocm = ["candle-nn/rocm", "candle-transformers/rocm"]
 vulkan = ["candle-nn/vulkan", "candle-transformers/vulkan"]
 default = []
 cuda = ["candle-transformers/cuda", "dep:cudarc"]

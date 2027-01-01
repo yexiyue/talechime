@@ -6,9 +6,9 @@
 | 来源 | 固定版本 | 许可 | 使用方式 |
 | --- | --- | --- | --- |
 | huggingface/candle | `59f8e903ca80a32ea7f8514b39748fc979e69e82`（上游 tag `0.11.1`，"Bump candle version to 0.11.1 (#4081)"） | Apache-2.0 OR MIT | 全工作区统一的 Candle 计算运行时 |
-| yexiyue/candle（fork） | 分支 `perf/rtx-vulkan`，基线同上 | 既有上游代码维持双许可，移植的 Vulkan 部分采用 Apache-2.0 | GPU 推理、融合算子与 Vulkan 后端 |
+| yexiyue/candle（fork） | 分支 `feat/rocm-tts`，基线同上 | 既有上游代码维持双许可，移植的 Vulkan 部分采用 Apache-2.0 | GPU 推理、融合算子与 Vulkan 后端 |
 
-工作区固定 fork revision 为 `f507043e3a644f7088f0e33061b4d678d81e0722`。
+工作区固定 fork revision 为 `1ba15123f54901c11526179c90c2c139f32eed29`。
 `candle-metal-kernels` 也必须 patch：否则平台探测使用 registry 包，而 fork 的
 core/nn 使用 git 子 crate，形成同版本双来源。CUDA kernels 与 candle-ug 已由
 fork 内部路径依赖解析到同一 revision，不另写重复 patch。
@@ -21,7 +21,7 @@ fork 内部路径依赖解析到同一 revision，不另写重复 patch。
 
 Vulkan 代码来自 [Qntology 固定提交](https://github.com/Qntology/candle-rocm-vulkan/tree/70bb8747e3404e008b69a6dad8bfa931f2778d11)，保留 rexlunae 等原作者归属。
 随分发物保留 [NOTICE](NOTICE) 和 Apache-2.0 许可。CLI 和 GPU 引擎的许可收集脚本显式复制本目录，覆盖 Cargo 仅从子 crate 开始收集时遗漏的仓库根 NOTICE。
-[固定源码](https://github.com/yexiyue/candle/tree/f507043e3a644f7088f0e33061b4d678d81e0722) 中的 FORK.md 和 VULKAN.md 记录补丁与适用范围。
+[固定源码](https://github.com/yexiyue/candle/tree/1ba15123f54901c11526179c90c2c139f32eed29) 中的 FORK.md 和 VULKAN.md 记录补丁与适用范围。
 
 Cargo 打包会忽略工作区补丁，外层宿主也不会继承它。三个模型使用 fork 特有的
 `candle_nn::fused` 与 Vulkan API。按原有策略将 qwen3-tts、voxcpm、omnivoice
@@ -55,3 +55,7 @@ launcher 分开维护。详细实现登记见固定 revision 的 `FORK.md`；验
 
 当 `FORK.md` 中登记的补丁全部被上游合并或放弃后，删除 `[patch.crates-io]`、
 刷新 `Cargo.lock`，并归档或删除 fork 仓库。
+
+## ROCm 实验后端
+
+本分支按模型启用 ROCm，移植来源与适用范围见 [Candle ROCm 清单](https://github.com/yexiyue/candle/tree/1ba15123f54901c11526179c90c2c139f32eed29/rocm)。沿用 Qntology 的 Apache-2.0 声明，保留 Nu11ified / Manas 的 MIT 文本。AMD SDK、驱动、数学库与架构数据库不随本分支分发。

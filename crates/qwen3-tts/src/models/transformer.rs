@@ -312,6 +312,8 @@ impl Attention {
                 && !v.track_op());
         #[cfg(feature = "vulkan")]
         let use_sdpa = use_sdpa || use_vulkan_sdpa(q.device(), keys, self.head_dim);
+        #[cfg(feature = "rocm")]
+        let use_sdpa = use_sdpa || (q.device().is_rocm() && keys <= 256 && self.head_dim <= 128);
         let attn_output = if use_sdpa && attention_mask.is_none() {
             // GQA with one KV copy per group.
             // Layout: [B, H, S, D] — already in this form after transpose.

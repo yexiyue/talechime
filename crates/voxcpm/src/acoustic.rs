@@ -258,6 +258,10 @@ impl Acoustic {
 }
 
 fn round_ties_even(x: &Tensor) -> Result<Tensor> {
+    #[cfg(feature = "rocm")]
+    if let Some(y) = candle_core::rocm_backend::fused::round_even(x)? {
+        return Ok(y);
+    }
     #[cfg(feature = "vulkan")]
     if x.device().is_vulkan()
         && let Some(y) = candle_core::vulkan_backend::shaders::try_round_even(x)?

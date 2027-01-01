@@ -329,6 +329,10 @@ impl Stage0Qwen3Attention {
         {
             return attention_sdpa(&q, &k, &v, attention_mask, scale as f32);
         }
+        #[cfg(feature = "rocm")]
+        if q.device().is_rocm() && k.dim(2)? <= 256 && self.head_dim <= 128 {
+            return attention_sdpa(&q, &k, &v, attention_mask, scale as f32);
+        }
         // Select the unfused path before dispatch. A failed submission must
         // terminate this request, even when a manual implementation exists.
         #[cfg(feature = "vulkan")]

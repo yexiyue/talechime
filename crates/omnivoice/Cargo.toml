@@ -28,6 +28,7 @@ tokenizers.workspace = true
 rand.workspace = true
 unicode-general-category="1.1.0"
 [features]
+rocm = ["candle-nn/rocm", "candle-transformers/rocm"]
 vulkan = ["candle-nn/vulkan", "candle-transformers/vulkan"]
 default=[]
 cuda = ["candle-transformers/cuda", "dep:cudarc"]

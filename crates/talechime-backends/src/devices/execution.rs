@@ -4,6 +4,12 @@ use talechime_protocol::Device;
 
 pub(crate) struct Execution {
     pub(crate) device: Device,
+    #[cfg(any(
+        feature = "qwen-rocm",
+        feature = "voxcpm-rocm",
+        feature = "omnivoice-rocm"
+    ))]
+    rocm: Option<String>,
     #[cfg(feature = "voxcpm-vulkan")]
     pub(crate) calibrating: bool,
     #[cfg(any(
@@ -18,6 +24,23 @@ impl Execution {
     pub(crate) fn capture(device: Device) -> Result<Self, BackendError> {
         Ok(Self {
             device,
+            #[cfg(any(
+                feature = "qwen-rocm",
+                feature = "voxcpm-rocm",
+                feature = "omnivoice-rocm"
+            ))]
+            rocm: if device == Device::Rocm {
+                let gpu =
+                    super::rocm::open().map_err(|e| BackendError::Initialize(e.to_string()))?;
+                Some(
+                    gpu.as_rocm_device()
+                        .map_err(|e| BackendError::Initialize(e.to_string()))?
+                        .cache_identity()
+                        .map_err(|e| BackendError::Initialize(e.to_string()))?,
+                )
+            } else {
+                None
+            },
             #[cfg(feature = "voxcpm-vulkan")]
             calibrating: vulkan::CALIBRATION.try_with(|_| ()).is_ok(),
             #[cfg(any(
@@ -33,6 +56,14 @@ impl Execution {
     }
 
     pub(crate) fn identity(&self) -> Option<String> {
+        #[cfg(any(
+            feature = "qwen-rocm",
+            feature = "voxcpm-rocm",
+            feature = "omnivoice-rocm"
+        ))]
+        if let Some(id) = &self.rocm {
+            return Some(id.clone());
+        }
         #[cfg(any(
             feature = "qwen-vulkan",
             feature = "voxcpm-vulkan",

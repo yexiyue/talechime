@@ -384,8 +384,9 @@ fn parse_device(value: &str) -> Result<talechime_protocol::Device, String> {
         "coreml" => Ok(talechime_protocol::Device::Coreml),
         "metal" => Ok(talechime_protocol::Device::Metal),
         "cuda" => Ok(talechime_protocol::Device::Cuda),
+        "rocm" => Ok(talechime_protocol::Device::Rocm),
         "vulkan" => Ok(talechime_protocol::Device::Vulkan),
-        _ => Err("expected auto/cpu/coreml/cuda/metal/vulkan".into()),
+        _ => Err("expected auto/cpu/coreml/cuda/metal/vulkan/rocm".into()),
     }
 }
 
@@ -397,6 +398,13 @@ mod argument_tests {
         let args =
             Args::try_parse_from(["talechime", "--tts-device", "vulkan", "chapter.txt"]).unwrap();
         assert_eq!(args.tts_device, Some(talechime_protocol::Device::Vulkan));
+    }
+
+    #[test]
+    fn explicit_rocm_is_parsed_for_synthesis() {
+        let args =
+            Args::try_parse_from(["talechime", "--tts-device", "rocm", "chapter.txt"]).unwrap();
+        assert_eq!(args.tts_device, Some(talechime_protocol::Device::Rocm));
     }
 
     #[test]

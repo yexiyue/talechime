@@ -575,6 +575,10 @@ impl Qwen3TTS {
         let idx = token_id as usize;
         if idx < vocab_size {
             let one = Tensor::ones((1, 1), DType::F32, penalty_mask.device())?;
+            #[cfg(feature = "rocm")]
+            if penalty_mask.device().is_rocm() {
+                return Ok(penalty_mask.slice_set(&one, 1, idx)?);
+            }
             // This mask is private to a single generation.
             #[cfg(feature = "vulkan")]
             if penalty_mask.device().is_vulkan() {
@@ -878,9 +882,10 @@ impl Qwen3TTS {
         let device = &self.device;
         let execution = match device {
             Device::Cpu | Device::Metal(_) | Device::Cuda(_) => format!("{:?}", device.location()),
+            #[cfg(feature = "rocm")]
+            Device::Rocm(gpu) => gpu.cache_identity().ok()?,
             #[cfg(feature = "vulkan")]
             Device::Vulkan(gpu) => format!("vulkan:{:?}:{:?}", gpu.profile_key()?, gpu.plan_id()),
-            #[cfg(not(feature = "vulkan"))]
             #[allow(unreachable_patterns)] // Another crate may enable Vulkan in Candle.
             _ => return None,
         };

@@ -14,6 +14,8 @@ pub enum DeviceSpec {
     Cpu,
     Cuda(usize),
     Metal,
+    #[cfg(feature = "rocm")]
+    Rocm(usize),
     #[cfg(feature = "vulkan")]
     Vulkan,
 }
@@ -36,6 +38,10 @@ impl DeviceSpec {
         if normalized == "metal" {
             return Ok(Self::Metal);
         }
+        #[cfg(feature = "rocm")]
+        if normalized == "rocm" {
+            return Ok(Self::Rocm(0));
+        }
         #[cfg(feature = "vulkan")]
         if normalized == "vulkan" {
             return Ok(Self::Vulkan);
@@ -57,6 +63,8 @@ impl DeviceSpec {
             Self::Cpu => Ok(Device::Cpu),
             Self::Cuda(index) => resolve_cuda_device(index),
             Self::Metal => resolve_metal_device(),
+            #[cfg(feature = "rocm")]
+            Self::Rocm(i) => Ok(Device::new_rocm(i)?),
             #[cfg(feature = "vulkan")]
             Self::Vulkan => {
                 let device = Device::new_vulkan(0)?;
@@ -95,6 +103,8 @@ impl DTypeSpec {
                 // Stage0 backbone: f16 on GPU backends. Stage1/audio stay f32
                 // via the audio dtype resolver.
                 DeviceSpec::Cuda(_) | DeviceSpec::Metal | DeviceSpec::Auto => DType::F16,
+                #[cfg(feature = "rocm")]
+                DeviceSpec::Rocm(_) => DType::F16,
                 #[cfg(feature = "vulkan")]
                 DeviceSpec::Vulkan => DType::F16,
                 DeviceSpec::Cpu => DType::F32,
@@ -289,6 +299,8 @@ fn resolve_auto_device() -> Result<Device> {
             }
             DeviceSpec::Cpu => return Ok(Device::Cpu),
             DeviceSpec::Auto => {}
+            #[cfg(feature = "rocm")]
+            DeviceSpec::Rocm(_) => {}
             #[cfg(feature = "vulkan")]
             DeviceSpec::Vulkan => {}
         }

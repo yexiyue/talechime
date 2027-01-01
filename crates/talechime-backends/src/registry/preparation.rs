@@ -136,7 +136,7 @@ impl ResolvedModel {
         ))]
         let vulkan_available = available.contains(&Device::Vulkan);
         if options.device == Device::Auto {
-            available.retain(|device| *device != Device::Vulkan);
+            available.retain(|device| !matches!(device, Device::Vulkan | Device::Rocm));
         }
         anyhow::ensure!(
             options.device == Device::Auto || available.contains(&options.device),

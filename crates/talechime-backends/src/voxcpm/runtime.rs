@@ -21,6 +21,8 @@ pub(super) fn candle_device(device: Device) -> candle_core::Result<candle_core::
         Device::Cpu => Ok(candle_core::Device::Cpu),
         Device::Cuda => candle_core::Device::new_cuda(0),
         Device::Metal => candle_core::Device::new_metal(0),
+        #[cfg(feature = "voxcpm-rocm")]
+        Device::Rocm => crate::devices::rocm::open(),
         #[cfg(feature = "voxcpm-vulkan")]
         Device::Vulkan => talechime_voxcpm::vulkan_device(0),
         _ => candle_core::bail!("unsupported VoxCPM2 device {device:?}"),

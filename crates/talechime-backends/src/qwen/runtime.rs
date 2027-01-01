@@ -53,7 +53,7 @@ pub(super) fn run(
         if let Err(error) = generate(&model, &directory, variant, &mut prompts, &request) {
             let recover = !request.audio.is_closed()
                 && recovery.is_some()
-                && active_device != Device::Cpu
+                && !matches!(active_device, Device::Cpu | Device::Rocm)
                 && matches!(error, BackendError::Synthesis(_));
             let _ = crate::observation::send_audio(&request.audio, Err(error));
             if recover {
@@ -87,6 +87,8 @@ pub(super) fn device(selected: Device) -> anyhow::Result<talechime_qwen3_tts::De
         Device::Cuda => Ok(talechime_qwen3_tts::device::cuda(0)?),
         #[cfg(all(feature = "qwen-metal", target_os = "macos"))]
         Device::Metal => Ok(talechime_qwen3_tts::device::metal(0)?),
+        #[cfg(feature = "qwen-rocm")]
+        Device::Rocm => Ok(crate::devices::rocm::open()?),
         #[cfg(feature = "qwen-vulkan")]
         Device::Vulkan => talechime_qwen3_tts::device::vulkan(0),
         _ => anyhow::bail!("Qwen device {selected:?} is unavailable"),

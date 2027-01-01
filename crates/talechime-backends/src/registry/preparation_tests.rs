@@ -11,7 +11,7 @@ fn capabilities() -> Capabilities {
         voices: vec!["voice".into()],
         default_voice: "voice".into(),
         voice_names: Default::default(),
-        compiled_devices: vec![Device::Cpu, Device::Vulkan, Device::Cuda],
+        compiled_devices: vec![Device::Cpu, Device::Vulkan, Device::Rocm, Device::Cuda],
         native_streaming: true,
         cloning: false,
         style: false,
@@ -53,7 +53,7 @@ impl ModelAdapter for Adapter {
         Ok(capabilities())
     }
     fn compiled_devices(&self) -> Vec<Device> {
-        vec![Device::Cpu, Device::Vulkan, Device::Cuda]
+        vec![Device::Cpu, Device::Vulkan, Device::Rocm, Device::Cuda]
     }
     fn available_devices(&self) -> Vec<Device> {
         self.compiled_devices()
@@ -372,34 +372,36 @@ async fn unsupported_calibration_never_prepares_downloads_or_loads() {
 }
 
 #[tokio::test]
-async fn local_loading_respects_explicit_vulkan_and_ignores_legacy_auto_evidence() {
+async fn local_loading_respects_opt_in_devices_and_ignores_legacy_auto_evidence() {
     let root = tempfile::tempdir().unwrap();
     let (model, trace) = model(root.path(), false);
     let (tx, _rx) = mpsc::channel(16);
-    cache(&model, Device::Vulkan);
-    for device in [Device::Vulkan, Device::Auto] {
-        trace.loads.borrow_mut().clear();
-        model
-            .load_existing(
-                PrepareOptions {
-                    device,
-                    calibrate: true,
-                    recovery: true,
-                    voice: None,
-                },
-                tx.clone(),
-            )
-            .await
-            .unwrap();
-        let loads = trace.loads.borrow();
-        if device == Device::Vulkan {
-            assert_eq!(*loads, [(Device::Vulkan, false)]);
-        } else {
-            assert!(
-                loads
-                    .iter()
-                    .all(|(selected, _)| *selected != Device::Vulkan)
-            );
+    for opt_in in [Device::Vulkan, Device::Rocm] {
+        cache(&model, opt_in);
+        for device in [opt_in, Device::Auto] {
+            trace.loads.borrow_mut().clear();
+            model
+                .load_existing(
+                    PrepareOptions {
+                        device,
+                        calibrate: true,
+                        recovery: true,
+                        voice: None,
+                    },
+                    tx.clone(),
+                )
+                .await
+                .unwrap();
+            let loads = trace.loads.borrow();
+            if device == opt_in {
+                assert_eq!(*loads, [(opt_in, false)]);
+            } else {
+                assert!(
+                    loads
+                        .iter()
+                        .all(|(selected, _)| !matches!(selected, Device::Vulkan | Device::Rocm))
+                );
+            }
         }
     }
     assert_eq!(trace.prepares.load(std::sync::atomic::Ordering::SeqCst), 0);

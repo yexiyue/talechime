@@ -14,3 +14,10 @@ pub(crate) mod metal;
 
 #[cfg(any(feature = "qwen", feature = "voxcpm", feature = "omnivoice"))]
 pub(crate) mod execution;
+
+#[cfg(any(
+    feature = "qwen-rocm",
+    feature = "voxcpm-rocm",
+    feature = "omnivoice-rocm"
+))]
+pub(crate) mod rocm;

@@ -431,14 +431,17 @@ impl Registry {
                 | "qwen-cuda"
                 | "qwen-metal"
                 | "qwen-vulkan"
+                | "qwen-rocm"
                 | "voxcpm"
                 | "voxcpm-cuda"
                 | "voxcpm-metal"
                 | "voxcpm-vulkan"
+                | "voxcpm-rocm"
                 | "omnivoice"
                 | "omnivoice-cuda"
                 | "omnivoice-metal"
                 | "omnivoice-vulkan"
+                | "omnivoice-rocm"
                 | "cosyvoice3"
                 | "cosyvoice3-cuda"
                 | "cosyvoice3-metal"
@@ -610,6 +613,31 @@ mod tests {
             if enabled {
                 assert!(compiled.contains(&Device::Cpu));
                 assert!(Registry::feature_exists(&format!("{backend}-vulkan")));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rocm_is_opted_in_per_model() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let registry = Registry::new(Some(temp.path().join("data")))?;
+        for (backend, model, enabled) in [
+            ("qwen", "0.6b-customvoice", cfg!(feature = "qwen-rocm")),
+            ("voxcpm", "2b-q8_0", cfg!(feature = "voxcpm-rocm")),
+            ("omnivoice", "0.6b", cfg!(feature = "omnivoice-rocm")),
+            ("voxcpm", "2b-bf16", false),
+            ("moss", "nano-candle", false),
+        ] {
+            let compiled = registry.compiled_devices_for(backend, Some(model));
+            assert_eq!(
+                compiled.contains(&Device::Rocm),
+                enabled,
+                "{backend}/{model}"
+            );
+            if enabled {
+                assert!(compiled.contains(&Device::Cpu));
+                assert!(Registry::feature_exists(&format!("{backend}-rocm")));
             }
         }
         Ok(())

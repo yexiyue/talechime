@@ -1,5 +1,7 @@
 # 项目知识库
 
+[Windows Radeon 独显与 ROCm](decisions/candle-rocm.md)记录独立构建、设备选择、回滚及三模型真机验收边界。
+
 [可移植 Vulkan 运行时复测](../records/tts-core/portable-vulkan-macos-2027-01-01.md)区分固定基线、独立校准、输出差异和待验证的 Windows 设备。
 [三模型融合算子和 Vulkan](decisions/candle-vulkan.md)记录设备选择、运行时缓存、固定来源与 2027-01-01 跨平台接续注意事项。
 

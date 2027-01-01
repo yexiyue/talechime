@@ -286,7 +286,8 @@ impl VoiceStudio {
             .into_iter()
             .map(|mut info| {
                 if options.device == Device::Auto {
-                    info.devices.retain(|device| *device != Device::Vulkan);
+                    info.devices
+                        .retain(|device| !matches!(device, Device::Vulkan | Device::Rocm));
                 }
                 info
             })

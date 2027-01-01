@@ -83,6 +83,8 @@ pub fn compiled_devices() -> Vec<Device> {
         Device::Cuda,
         #[cfg(all(feature = "voxcpm-metal", target_os = "macos"))]
         Device::Metal,
+        #[cfg(feature = "voxcpm-rocm")]
+        Device::Rocm,
         #[cfg(feature = "voxcpm-vulkan")]
         Device::Vulkan,
     ]
@@ -92,7 +94,7 @@ pub fn available_devices() -> Vec<Device> {
         .into_iter()
         .filter(|device| match device {
             Device::Cpu => true,
-            Device::Cuda | Device::Vulkan => runtime::candle_device(*device).is_ok(),
+            Device::Cuda | Device::Vulkan | Device::Rocm => runtime::candle_device(*device).is_ok(),
             Device::Metal => {
                 crate::devices::metal::metal_is_available()
                     && runtime::candle_device(*device).is_ok()
