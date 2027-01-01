@@ -121,6 +121,7 @@ fn generate(
     prompts: &mut Prompts,
     request: &Request,
 ) -> Result<(), BackendError> {
+    let observe = crate::native_probe::begin(model.device());
     let language = request.language.unwrap_or(Language::Auto);
     let initialization = std::time::Instant::now();
     let mut options = request.options.clone();
@@ -208,7 +209,14 @@ fn generate(
             if request.audio.is_closed() {
                 return Ok(());
             }
-            validate_completion(stream.is_done(), emitted)?;
+            let eos = stream.is_done();
+            if let Some(report) = observe {
+                report(crate::native_probe::Generation::Qwen {
+                    frames_generated: stream.frames_generated(),
+                    eos,
+                });
+            }
+            validate_completion(eos, emitted)?;
             let _ = crate::observation::send_audio(&request.audio, Ok(AudioChunk::End));
             return Ok(());
         };

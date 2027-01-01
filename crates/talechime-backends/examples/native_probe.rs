@@ -1,5 +1,7 @@
 //! Export the exact adapter stream; model files must already be verified locally.
 mod segmentation;
+#[path = "native_probe/stats.rs"]
+mod stats;
 use std::{path::PathBuf, time::Instant};
 use talechime_core::backend::AudioChunk;
 #[tokio::main(flavor = "current_thread")]
@@ -103,7 +105,21 @@ async fn run() -> anyhow::Result<()> {
         let registry = talechime_backends::Registry::new(Some(directory.clone()))?;
         let resolved = registry.resolve(backend, model.as_deref())?;
         let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-        let drain = async { while rx.recv().await.is_some() {} };
+        let drain = async {
+            let mut accepted_plan = None;
+            while let Some(event) = rx.recv().await {
+                if let talechime_protocol::Event::DeviceStatus {
+                    selected: talechime_protocol::Device::Vulkan,
+                    reason: Some(reason),
+                    ..
+                } = event
+                    && reason.starts_with("accepted Vulkan ")
+                {
+                    accepted_plan = Some(reason);
+                }
+            }
+            accepted_plan
+        };
         let load = resolved.load_existing(
             talechime_backends::PrepareOptions {
                 device,
@@ -112,8 +128,8 @@ async fn run() -> anyhow::Result<()> {
             },
             tx,
         );
-        let (result, ()) = tokio::join!(load, drain);
-        result
+        let (result, plan) = tokio::join!(load, drain);
+        result.map(|backend| (backend, plan))
     };
     if std::env::var_os("NOVEL_TTS_PROBE_CANCEL_LOAD").is_some() {
         let started = Instant::now();
@@ -126,12 +142,12 @@ async fn run() -> anyhow::Result<()> {
         drop(cancelled);
     }
     let started = Instant::now();
-    let backend = load().await?;
+    let (backend, accepted_plan) = load().await?;
     let load_ms = started.elapsed().as_millis();
     let capabilities = backend.capabilities();
     println!(
         "{}",
-        serde_json::json!({"loaded_model":capabilities.model,"loaded_backend":capabilities.backend})
+        serde_json::json!({"loaded_model":capabilities.model,"loaded_backend":capabilities.backend, "accepted_vulkan_plan":accepted_plan})
     );
     if std::env::var_os("NOVEL_TTS_PROBE_CANCEL").is_some() {
         let params = probe_params()?;
@@ -173,6 +189,7 @@ async fn run() -> anyhow::Result<()> {
         .map(|n| n.parse::<usize>())
         .transpose()?
         .unwrap_or(0);
+    let observations = talechime_backends::native_probe::subscribe();
     for iteration in 0..=repeats {
         if iteration > 0 && std::env::var_os("TALECHIME_PROBE_GATE").is_some() {
             let mut line = String::new();
@@ -218,6 +235,19 @@ async fn run() -> anyhow::Result<()> {
                 .await?;
             let mut ended = false;
             while let Some(chunk) = stream.recv().await {
+                if chunk.is_err() {
+                    // Completion validation can reject a truncated segment.
+                    // Keep failed work out of the successful JSONL/WAV stream.
+                    let observed: Vec<_> = observations.try_iter().collect();
+                    if let Ok(fields) = stats::summary(
+                        &args[1],
+                        boundaries.len() + 1,
+                        &observed,
+                        started.elapsed().as_millis(),
+                    ) {
+                        eprintln!("native_probe iteration={iteration} {fields}");
+                    }
+                }
                 match chunk? {
                     AudioChunk::Pcm(pcm) => {
                         pcm.duration_ms()?;
@@ -248,6 +278,8 @@ async fn run() -> anyhow::Result<()> {
         let audio = audio.ok_or_else(|| anyhow::anyhow!("empty PCM"))?;
         let generate_ms = started.elapsed().as_millis();
         let after = vulkan_counts();
+        let observed: Vec<_> = observations.try_iter().collect();
+        let model_stats = stats::summary(&args[1], segments.len(), &observed, generate_ms)?;
         let rocm: Option<serde_json::Value> = None;
         #[cfg(any(
             feature = "qwen-rocm",
@@ -260,9 +292,19 @@ async fn run() -> anyhow::Result<()> {
                 end.hip_dispatch > rocm_start.hip_dispatch || end.rocblas > rocm_start.rocblas,
                 "no HIP or rocBLAS work observed during ROCm synthesis"
             );
-            Some(
-                serde_json::json!({"hip_dispatch":end.hip_dispatch-rocm_start.hip_dispatch,"rocblas":end.rocblas-rocm_start.rocblas,"explicit_sync":end.sync-rocm_start.sync,"upload_bytes":end.upload-rocm_start.upload,"download_bytes":end.download-rocm_start.download}),
-            )
+            anyhow::ensure!(end.free_failures == 0, "HIP buffer release failed");
+            Some(serde_json::json!({
+                "hip_dispatch":end.hip_dispatch-rocm_start.hip_dispatch,
+                "rocblas":end.rocblas-rocm_start.rocblas,
+                "explicit_sync":end.sync-rocm_start.sync,
+                "upload_bytes":end.upload-rocm_start.upload,
+                "download_bytes":end.download-rocm_start.download,
+                "upload_calls":end.upload_calls-rocm_start.upload_calls,
+                "download_calls":end.download_calls-rocm_start.download_calls,
+                "live_buffer_bytes":end.live_buffer_bytes,
+                "peak_buffer_bytes":end.peak_buffer_bytes,
+                "free_failures":end.free_failures,
+            }))
         } else {
             rocm
         };
@@ -307,10 +349,17 @@ async fn run() -> anyhow::Result<()> {
             directory.join("index.json"),
             serde_json::to_vec_pretty(&index)?,
         )?;
-        println!(
-            "{}",
-            serde_json::json!({"backend":args[1],"device":format!("{device:?}"),"load_ms":load_ms,"first_pcm_ms":first,"generate_ms":generate_ms,"audio_seconds":duration,"segments":segments.len(),"rtf":generate_ms as f64 / 1000.0 / duration,"stream_end":true,"model_eos":"not_exposed","iteration":iteration,"rocm":rocm,"vk_dispatch":after.0-before.0,"vk_submit":after.1-before.1,"vk_host_wait":after.2-before.2})
-        );
+        let mut row = serde_json::json!({
+            "backend":args[1], "device":format!("{device:?}"), "load_ms":load_ms,
+            "first_pcm_ms":first, "generate_ms":generate_ms, "audio_seconds":duration,
+            "segments":segments.len(), "rtf":generate_ms as f64 / 1000.0 / duration,
+            "stream_end":true, "iteration":iteration, "rocm":rocm,
+            "vk_dispatch":after.0-before.0, "vk_submit":after.1-before.1, "vk_host_wait":after.2-before.2,
+        });
+        if let serde_json::Value::Object(fields) = model_stats {
+            row.as_object_mut().unwrap().extend(fields);
+        }
+        println!("{row}");
     }
     if std::env::var_os("NOVEL_TTS_PROBE_DROP_EARLY").is_some() {
         let params = probe_params()?;

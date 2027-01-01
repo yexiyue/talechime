@@ -29,6 +29,9 @@ pub mod moss;
     feature = "indextts"
 ))]
 mod observation;
+#[cfg(any(feature = "qwen", feature = "voxcpm", feature = "omnivoice"))]
+#[doc(hidden)]
+pub use observation::probe as native_probe;
 #[cfg(feature = "omnivoice")]
 pub mod omnivoice;
 #[cfg(feature = "performance-tools")]

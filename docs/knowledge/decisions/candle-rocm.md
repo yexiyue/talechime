@@ -1,6 +1,6 @@
 # Windows Radeon 独显的 ROCm 实验构建
 
-2027-01-01。适用于两个仓库的 `feat/gpu-inference` 分支。基线为 TaleChime `a290acd` 和 Candle `f507043e`，与 Windows 的 `perf/rtx-vulkan` 分开。TaleChime 根补丁和锁文件统一使用 [Candle 3e26ed85](https://github.com/yexiyue/candle/blob/3e26ed850955bc4292c446e8f07fa0192bcbf449/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
+2027-01-01。适用于两个仓库的 `feat/gpu-inference` 分支。基线为 TaleChime `a290acd` 和 Candle `f507043e`，与 Windows 的 `perf/rtx-vulkan` 分开。TaleChime 根补丁和锁文件统一使用 [Candle 1043dff9](https://github.com/yexiyue/candle/blob/1043dff951eba81e5894f9658731d3d5648fbe4b/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
 
 ## 构建与排错
 
@@ -12,8 +12,8 @@
 Remove-Item Env:CANDLE_ROCM_CHECK_ONLY -ErrorAction SilentlyContinue
 $env:HIP_PATH = $env:ROCM_PATH
 $env:PATH = "$env:ROCM_PATH\bin;$env:PATH"
-$env:CANDLE_ROCM_ARCHS = "gfx1100"
-$env:TALECHIME_ROCM_DEVICE = "0"
+$env:CANDLE_ROCM_ARCHS = "gfx1200"
+$env:TALECHIME_ROCM_DEVICE = "1"
 $env:CARGO_TARGET_DIR = Join-Path $PWD "target-rocm"
 $env:CANDLE_CACHE_DIR = Join-Path $env:CARGO_TARGET_DIR "cache"
 $models = "qwen-rocm,voxcpm-rocm,omnivoice-rocm"
@@ -27,13 +27,15 @@ Copy-Item $probe "$release\examples"
 & "$release\examples\native_probe.exe" --identity
 ```
 
-协议 v7 增加显式设备 `rocm`，命令行使用 `--tts-device rocm`。Auto 不会选择 ROCm。序号默认 0，进程首次读取后固定。切换适配器或 SDK 时重启进程。特性可按模型单独启用。标准安装包不包含 AMD 库。缺 HIP DLL 时 Windows 可能在程序启动前报错，先核对 SDK 和 PATH。缺架构时重新编译。缺探针或 rocBLAS 试算未通过时，矩阵运算使用同设备 HIP 路径。算子执行失败时检查错误，勿将失败的请求计入性能样本。回滚时退出实验程序，换回原先的二进制和对应缓存目录即可。
+协议 v7 增加显式设备 `rocm`，命令行使用 `--tts-device rocm`。Auto 不会选择 ROCm。序号默认 0，进程首次读取后固定。切换适配器或 SDK 时重启进程。特性可按模型单独启用。标准安装包不包含 AMD 库。缺 HIP DLL 时 Windows 可能在程序启动前报错，先核对 SDK 和 PATH。缺架构时重新编译。默认策略下缺探针或 rocBLAS 试算未通过时，矩阵运算使用同设备 HIP 路径。强制 CANDLE_ROCM_GEMM=rocblas 则拒绝这次加载。算子执行失败时检查错误，勿将失败的请求计入性能样本。回滚时退出实验程序，换回原先的二进制和对应缓存目录即可。
 
 ## 验证范围
 
 - Candle 负责 HIP 设备、存储、量化、内核与 rocBLAS 分派。CUDA 和 HIP 共用 SwiGLU、Snake、RoPE 和逐通道卷积的数学逻辑。直接接入 hipBLASLt、MIOpen 的决定留待同卡实测。
 - TaleChime 负责显式设备选择、缓存身份和模型接线。Qwen3-TTS 接入采样和码本求和，VoxCPM2 接入 Q8_0、KV 和残差归一化，OmniVoice 接入注意力及置信度计算。非默认采样、随机数生成和重新量化等路径仍可能访问主机。
-- Apple Silicon 上完成 Rust 类型检查、CPU 回归和部分融合算法的主机模拟。无 SDK 时仅可用 `CANDLE_ROCM_CHECK_ONLY=1` 检查 Rust 代码，该模式跳过 HIP 编译和链接。Windows Core SDK 10.2.0 构建机已验证 HIP 编译、链接、DLL 加载与不匹配目标拒绝。独显计算、取消恢复、音质与性能待验，见[Windows 记录](../../records/tts-core/gpu-inference-windows-2027-01-01.md)。
+- Apple Silicon 上完成 Rust 类型检查、CPU 回归和部分融合算法的主机模拟。无 SDK 时仅可用 `CANDLE_ROCM_CHECK_ONLY=1` 检查 Rust 代码，该模式跳过 HIP 编译和链接。Windows Core SDK 10.2.0 构建机已验证 HIP 编译、链接、DLL 加载与不匹配目标拒绝。此前仅验证 gfx1100 离线构建，见[Windows 记录](../../records/tts-core/gpu-inference-windows-2027-01-01.md)。
+
+- [RX 9060 XT 实测](../../records/tts-core/radeon-gfx1200-2027-01-01.md)补充 gfx1200 的计算证据与 Vulkan 舍入修复。系统目录的旧 HIP 运行库可能优先于 PATH。使用专用目录放置匹配的运行库和可执行文件，保留 SDK 布局与许可，启动时复核探针报告的版本。
 
 ## 真机验收
 
@@ -49,6 +51,13 @@ Copy-Item $probe "$release\examples"
 python scripts/perf/radeon_pair.py --vulkan $vkProbe $vkData --rocm $hipProbe $hipData --vulkan-home $vkHome --rocm-home $hipHome --ordinal $ordinal --model voxcpm --text long --out $out
 ```
 
-脚本要求 AMD 独显、有唯一 PCI 地址对应和有效 UUID。缺任何证据即停止。支持 qwen、voxcpm、omnivoice 和 short、long。Vox 开始前校验原始 WAV 与转写摘要。两份数据目录须预先验证相同来源的权重，独立准备参考，禁止复用旧派生特征。保留每侧冷运行、两次预热和六次热运行的 WAV 与 JSONL。汇总采用最近秩 P95。脚本只覆盖常驻自然合成，硬件缺失时仅验证了拒绝路径和统计单元测试。校准、固定帧、利用率和人工复听需独立记录。
+脚本要求 AMD 独显、有唯一 PCI 地址对应和有效 UUID。缺任何证据即停止。支持 qwen、voxcpm、omnivoice 和 short、long。Vox 开始前校验原始 WAV 与转写摘要。两份数据目录须预先验证相同来源的权重，独立准备参考，禁止复用旧派生特征。保留每侧冷运行、两次预热和六次热运行的 WAV 与 JSONL。汇总采用最近秩 P95。单段且均以 EOS 结束的 Qwen 同帧、Vox 同块样本达到五对时另列统计。Omni 的目标长度无法证明实际计算量。校准、固定帧、利用率和人工复听需独立记录。
 
 分别记录等工作量与自然结束的首包、RTF、显存峰值和传输，测试取消后的复用。另用固定声码解码和匿名配对试听检查音色、吐字与尾部完整性。未完成的证据见[任务清单](../../../openspec/changes/add-rocm-tts-backend/tasks.md)。权重、样音和原始日志留在仓库外。
+
+## 对照与离线报告
+
+1. 用空的应用缓存跑默认组。按进程指定 `CANDLE_ROCM_GEMM=hip` 或 `rocblas`，每组分别运行同卡配对脚本，使用不同输出目录，切换时保持同一权重与固定参考。强制库组必须每个热样本都观察到库调用。
+2. 用同一 Vulkan HOME、同一二进制修订及音色执行 `talechime calibrate-vulkan`。只在候选被接受后用 `--require-plan <id>` 测该方案。应用记录位于 HOME 下的 `.talechime/cache`，Candle 着色器缓存另行隔离。校准记录可能只接受默认方案用于 Auto，检查实际加载的 plan ID，不能仅凭生成候选或 published 判断。
+3. Vulkan 未提供 PCI 扩展时，脚本要求 Windows PnP 的显示设备实例、位置、厂商与设备 ID 唯一对应，并用 UUID 固定后续进程。缺证据或冲突时停止。
+4. 在 Mac 或 Windows 将输出置于“阶段/模型-句长”下。可附加脱敏的 samples.jsonl 整组监控。运行 `python scripts/perf/radeon_report.py --root results --env environment.txt --out report.html`。报告内嵌配对音频，A/B 隐藏界面标签，不能视为人工验收。不要把报告、缓存、原始日志或音频提交到仓库。

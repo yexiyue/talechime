@@ -94,3 +94,7 @@ cargo test --locked -p talechime-voxcpm -p talechime-omnivoice --no-default-feat
 
 将 `VK_DRIVER_FILES` 和 `VK_ICD_FILENAMES` 临时设为不存在的路径后，模型列表保留 CPU、Metal，显式 Vulkan 请求返回不可用。
 桌面宿主 Rust 库通过锁定依赖检查，未添加桌面 Vulkan 设置入口。未覆盖原生 AMD、NVIDIA CUDA、Windows/Linux 驱动、独立引擎或正式安装包验收。
+
+## 2027-01-01 · Windows Radeon 半精度与计划身份
+
+[RX 9060 XT 实测](../../records/tts-core/radeon-gfx1200-2027-01-01.md)发现 packHalf2x16 与最近偶数舍入不一致。Candle 1043dff9 在逻辑设备实际执行动态输入探针，必要时改用整数舍入，计划身份包含探测结果。模型修订与设备相同也不能直接沿用此前的调优记录。校准后用 native_probe 的 accepted_vulkan_plan 复核实际加载，缺失时不得算作已使用候选。

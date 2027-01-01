@@ -109,7 +109,12 @@ impl Qwen3TTS {
         )?;
         let plan = DecodePlan::for_device(&device);
         let weights = Self::load_weights(&files.weights, &device)?;
-        let speech_weights = Self::load_speech_weights(&files.speech_weights, &device, plan)?;
+        let speech_weights = Self::load_speech_weights(
+            &files.speech_weights,
+            &device,
+            plan,
+            Some(config.model_type),
+        )?;
         Self::build_from_components(
             &weights,
             &speech_weights,
@@ -185,7 +190,12 @@ impl Qwen3TTS {
             .map(|dir| dir.join("speech_tokenizer/model.safetensors"))
             .find(|path| path.is_file())
             .ok_or_else(|| anyhow::anyhow!("Speech tokenizer weights not found"))?;
-        let st_weights = Self::load_speech_weights(&st_path, &device, plan)?;
+        let st_weights = Self::load_speech_weights(
+            &st_path,
+            &device,
+            plan,
+            parsed_config.as_ref().map(|c| c.model_type),
+        )?;
 
         Self::build_from_components(
             &weights,
@@ -1383,6 +1393,7 @@ impl Qwen3TTS {
         path: &Path,
         device: &Device,
         plan: DecodePlan,
+        model_type: Option<ModelType>,
     ) -> Result<HashMap<String, Tensor>> {
         use candle_core::safetensors::{Load, SliceSafetensors};
         let bytes = std::fs::read(path)?;
@@ -1390,6 +1401,14 @@ impl Qwen3TTS {
         tensors
             .tensors()
             .into_iter()
+            // Only Base supports ICL. Skip the encoder before any device
+            // allocation. Unknown variants still need weight inspection.
+            .filter(|(name, _)| {
+                !matches!(
+                    model_type,
+                    Some(ModelType::CustomVoice | ModelType::VoiceDesign)
+                ) || !(name.starts_with("encoder.") || name.starts_with("encoder_transformer."))
+            })
             .map(|(name, view)| {
                 let target = if name.starts_with("decoder.") {
                     plan.codec_device(device)
@@ -1476,6 +1495,33 @@ mod tests {
     use super::*;
     use crate::{Qwen3TTSConfig, auto_device, device_info, parse_device};
 
+    #[test]
+    fn only_cloning_or_unknown_variants_load_speech_encoder_weights() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("speech.safetensors");
+        let weights = HashMap::from([
+            ("decoder.sample", Tensor::new(&[3f32], &Device::Cpu)?),
+            ("encoder.sample", Tensor::new(&[4f32], &Device::Cpu)?),
+            (
+                "encoder_transformer.sample",
+                Tensor::new(&[5f32], &Device::Cpu)?,
+            ),
+        ]);
+        candle_core::safetensors::save(&weights, &path)?;
+        for (variant, count) in [
+            (None, 3),
+            (Some(ModelType::Base), 3),
+            (Some(ModelType::CustomVoice), 1),
+            (Some(ModelType::VoiceDesign), 1),
+        ] {
+            let loaded =
+                Qwen3TTS::load_speech_weights(&path, &Device::Cpu, DecodePlan::Native, variant)?;
+            assert_eq!(loaded.len(), count);
+            assert_eq!(loaded["decoder.sample"].to_vec1::<f32>()?, vec![3.]);
+        }
+        Ok(())
+    }
+
     #[cfg(feature = "vulkan")]
     #[test]
     #[ignore = "requires Vulkan hardware, no model files"]
@@ -1489,7 +1535,8 @@ mod tests {
         ]);
         candle_core::safetensors::save(&weights, &path)?;
         for plan in [DecodePlan::Vulkan, DecodePlan::CpuCodec] {
-            let loaded = Qwen3TTS::load_speech_weights(&path, &device, plan)?;
+            let loaded =
+                Qwen3TTS::load_speech_weights(&path, &device, plan, Some(ModelType::Base))?;
             assert!(loaded["encoder.sample"].device().same_device(&device));
             let decoder = &loaded["decoder.sample"];
             assert_eq!(decoder.device().is_cpu(), plan == DecodePlan::CpuCodec);

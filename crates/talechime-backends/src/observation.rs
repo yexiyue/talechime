@@ -1,4 +1,7 @@
 //! Developer-only observations; normal builds retain the original channel behavior.
+#[cfg(any(feature = "qwen", feature = "voxcpm", feature = "omnivoice"))]
+pub mod probe;
+
 use talechime_core::backend::{AudioChunk, BackendError};
 use tokio::sync::mpsc;
 

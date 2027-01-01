@@ -294,13 +294,19 @@ impl Codec {
     }
     pub fn encode(&mut self, x: &Tensor, cancel: &impl Fn() -> bool) -> Result<Tensor> {
         self.reset();
+        #[cfg(feature = "vulkan")]
+        if x.device().is_vulkan() && x.dim(2)? > 2 * patch_samples() {
+            return self.encode_vulkan_blocks(x, cancel);
+        }
+        self.encode_block(x, cancel)
+    }
+
+    #[cfg(feature = "vulkan")]
+    fn encode_vulkan_blocks(&mut self, x: &Tensor, cancel: &impl Fn() -> bool) -> Result<Tensor> {
         let samples = x.dim(2)?;
         // Bound long Vulkan convolutions without resetting causal history.
         // Encode two patches together and drain at most two blocks at a time.
         let block_samples = 2 * patch_samples();
-        if !x.device().is_vulkan() || samples <= block_samples {
-            return self.encode_block(x, cancel);
-        }
 
         let blocks = samples.div_ceil(block_samples);
         let mut encoded = Vec::with_capacity(blocks);

@@ -195,6 +195,7 @@ fn cached_prompt(
 
 fn generate(pipeline: &Pipeline, directory: &Path, request: &Request) -> Result<(), BackendError> {
     let started = std::time::Instant::now();
+    let observe = crate::native_probe::begin(pipeline.stage0().device());
     let mut input = GenerationRequest::new_text_only(&request.text)
         .with_generation_config(request.resolved.config.clone());
     if let Some(language) = &request.resolved.language {
@@ -215,8 +216,20 @@ fn generate(pipeline: &Pipeline, directory: &Path, request: &Request) -> Result<
     if request.audio.is_closed() {
         return Ok(());
     }
+    // generate_with_usage shares generate_inner(false) with generate. Never
+    // bypass generate_unit's mandatory rejection of long-form chunking.
     let mut result = if request.single_unit {
         pipeline.generate_unit(&input)
+    } else if let Some(report) = observe {
+        pipeline.generate_with_usage(&input).map(|results| {
+            if let [result] = results.as_slice() {
+                report(crate::native_probe::Generation::Omni {
+                    input_tokens: result.usage.input_tokens,
+                    output_tokens: result.usage.output_tokens,
+                });
+            }
+            results.into_iter().map(|result| result.audio).collect()
+        })
     } else {
         pipeline.generate(&input)
     }

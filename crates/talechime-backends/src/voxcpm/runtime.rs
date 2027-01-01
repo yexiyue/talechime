@@ -75,6 +75,7 @@ fn generate(
     directory: &std::path::Path,
     request: &Request,
 ) -> Result<(), BackendError> {
+    let observe = crate::native_probe::begin(device);
     let cancel = || request.audio.is_closed();
     let reference = if request.voice.starts_with("custom:") {
         Some(
@@ -93,7 +94,11 @@ fn generate(
     let mut audio_ms = 0u64;
     let mut emitted = false;
     let mut invalid = None;
+    let mut patches = 0;
     let deliver = |samples: &[f32]| {
+        // Model::generate_inner invokes this callback exactly once per decoded
+        // patch, including the stop patch. Count events, never sample lengths.
+        patches += 1;
         if request.audio.is_closed() {
             return Ok(());
         }
@@ -128,6 +133,15 @@ fn generate(
         deliver,
     );
     let result = result.map_err(|e| BackendError::Synthesis(e.to_string()))?;
+    if let Some(report) = observe {
+        use crate::native_probe::{Generation, VoxOutcome};
+        let outcome = match result {
+            Outcome::Eos => VoxOutcome::Eos,
+            Outcome::Cancelled => VoxOutcome::Cancelled,
+            Outcome::Truncated => VoxOutcome::Truncated,
+        };
+        report(Generation::Vox { patches, outcome });
+    }
     if let Some(error) = invalid {
         return Err(error);
     }
