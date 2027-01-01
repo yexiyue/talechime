@@ -3,7 +3,7 @@ use std::path::Path;
 use talechime_protocol::Device;
 
 // Recompute performance choices and audio derived from a different execution graph.
-pub(crate) const CANDLE_RUNTIME: &str = "candle-0.11.1:1ba15123";
+pub(crate) const CANDLE_RUNTIME: &str = "candle-0.11.1:3e26ed85";
 
 pub(crate) fn identity(
     implementation: &str,
@@ -31,6 +31,20 @@ pub(crate) fn identity(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_identity_tracks_locked_candle() {
+        let (version, revision) = CANDLE_RUNTIME.split_once(':').unwrap();
+        let core = include_str!("../../../Cargo.lock")
+            .split("[[package]]")
+            .find(|p| p.trim_start().starts_with(r#"name = "candle-core""#))
+            .unwrap();
+        assert!(core.contains(&format!(
+            r#"version = "{}""#,
+            version.strip_prefix("candle-").unwrap()
+        )));
+        assert!(core.contains(&format!("candle?rev={revision}")));
+    }
 
     #[test]
     fn execution_paths_and_resource_revisions_have_distinct_identities() {

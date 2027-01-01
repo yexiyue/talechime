@@ -256,6 +256,10 @@ async fn run() -> anyhow::Result<()> {
         ))]
         let rocm = if device == talechime_protocol::Device::Rocm {
             let end = candle_core::rocm_backend::counters();
+            anyhow::ensure!(
+                end.hip_dispatch > rocm_start.hip_dispatch || end.rocblas > rocm_start.rocblas,
+                "no HIP or rocBLAS work observed during ROCm synthesis"
+            );
             Some(
                 serde_json::json!({"hip_dispatch":end.hip_dispatch-rocm_start.hip_dispatch,"rocblas":end.rocblas-rocm_start.rocblas,"explicit_sync":end.sync-rocm_start.sync,"upload_bytes":end.upload-rocm_start.upload,"download_bytes":end.download-rocm_start.download}),
             )
@@ -264,6 +268,10 @@ async fn run() -> anyhow::Result<()> {
         };
         let duration =
             audio.samples.len() as f64 / audio.sample_rate as f64 / audio.channels as f64;
+        anyhow::ensure!(
+            audio.samples.iter().all(|sample| sample.is_finite()),
+            "non-finite PCM during synthesis"
+        );
         let spec = hound::WavSpec {
             channels: audio.channels,
             sample_rate: audio.sample_rate,

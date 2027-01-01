@@ -464,12 +464,14 @@ fn attention_manual(
     } else {
         k_t.contiguous()?
     };
-    let mut scores = q.matmul(&k_t)?.affine(scale, 0.0)?;
+    // Sequence-first RoPE can leave batch and head strides that cannot be
+    // flattened together. Only the manual path requires dense batched inputs.
+    let mut scores = q.contiguous()?.matmul(&k_t)?.affine(scale, 0.0)?;
     if let Some(mask) = attention_mask {
         scores = scores.broadcast_add(mask)?;
     }
     let probs = candle_nn::ops::softmax_last_dim(&scores)?;
-    Ok(probs.matmul(v)?)
+    Ok(probs.matmul(&v.contiguous()?)?)
 }
 
 /// Fused grouped attention without a materialised score matrix.

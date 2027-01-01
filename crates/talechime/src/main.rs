@@ -103,7 +103,7 @@ struct Args {
     /// Speaking style supported by the selected model; an empty value clears it.
     #[arg(long)]
     style: Option<String>,
-    /// Synthesis device: auto, cpu, metal, cuda, vulkan or coreml; availability is model-specific.
+    /// Available synthesis devices depend on the model. Select auto, cpu, metal, cuda, vulkan, rocm or coreml.
     #[arg(long, value_parser = parse_device)]
     tts_device: Option<talechime_protocol::Device>,
     /// File to read. Interactive controls: space=pause/resume, s=stop, q=exit.

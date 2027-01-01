@@ -1,5 +1,8 @@
 # 项目知识库
 
+[统一 GPU 分支与 Windows HIP 构建](../records/tts-core/gpu-inference-windows-2027-01-01.md)记录分支来源、SDK 布局、设备拒绝和待验项。
+[Windows 可移植 Vulkan 验收](../records/tts-core/portable-vulkan-windows-2027-01-01.md)保留 RTX 性能、AMD 超时及 OmniVoice 注意力修复证据。
+
 [Windows Radeon 独显与 ROCm](decisions/candle-rocm.md)记录独立构建、设备选择、回滚及三模型真机验收边界。
 
 [可移植 Vulkan 运行时复测](../records/tts-core/portable-vulkan-macos-2027-01-01.md)区分固定基线、独立校准、输出差异和待验证的 Windows 设备。

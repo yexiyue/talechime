@@ -1,6 +1,24 @@
 use super::*;
 use candle_core::Device;
 
+#[test]
+fn manual_attention_accepts_sequence_first_rope_views() -> Result<()> {
+    let device = &Device::Cpu;
+    let q = Tensor::arange(0u32, 2 * 5 * 3 * 4, device)?
+        .to_dtype(DType::F32)?
+        .reshape((2, 5, 3, 4))?
+        .affine(0.01, -0.5)?
+        .transpose(1, 2)?;
+    let dense = q.contiguous()?;
+    let expected = attention_manual(&dense, &dense, &dense, None, 0.5)?;
+    let actual = attention_manual(&q, &q, &q, None, 0.5)?;
+    assert_eq!(
+        actual.flatten_all()?.to_vec1::<f32>()?,
+        expected.flatten_all()?.to_vec1::<f32>()?
+    );
+    Ok(())
+}
+
 fn mlp_config() -> Stage0Qwen3BackboneConfig {
     Stage0Qwen3BackboneConfig {
         vocab_size: 16,

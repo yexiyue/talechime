@@ -21,7 +21,7 @@ Qwen 跨帧重放存在输出漂移，保持默认关闭。Metal 性能和音质
 | `omnivoice-vulkan` | OmniVoice 0.6B | [注意力](../../../crates/omnivoice/src/stage0_qwen3.rs)、[置信度与 token 更新](../../../crates/omnivoice/src/stage0_model.rs)和[解码](../../../crates/omnivoice/src/stage1_model.rs)。默认 GPU 主干 F16，音频解码 F32。 |
 
 三个模型的 Metal 和 CUDA 开关继续沿用原名，适用的计算图共用 fork 的算子。CPU 和不支持的布局保留常规计算路径。
-Vulkan 仅在指定模型启用，按 ordinal 0 选卡。系统需有加载器及硬件驱动，macOS 需要 MoltenVK 等实现。
+Vulkan 仅在指定模型启用，使用逻辑序号 0，物理绑定见下文 UUID 配置。系统需有加载器及硬件驱动，macOS 需要 MoltenVK 等实现。
 不把 Vulkan 软件 CPU 设备计为可用加速器。探测成功只表明设备可初始化，显存、各算子及输出仍需按机型验证。
 
 ## 构建和选择

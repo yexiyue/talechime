@@ -86,6 +86,7 @@ CLI 与 backends 使用同名开关，计算库只提供 `cuda` / `metal` 平台
 | SDK [对白提取](dialogue.md) | `dialogue-isolation` | Bandit v2 Speech CPU，可独立启用，不依赖转写 |
 | Nano 默认实现 | `moss-nano-candle` | 启用原生 Nano 并将它选为 MOSS 默认模型 |
 | MOSS Realtime | `moss-candle` | 启用 `moss`；Realtime 生产入口仅开放 GPU |
+| Windows ROCm 实验 | `qwen-rocm`、`voxcpm-rocm`、`omnivoice-rocm` | 显式选择，需同套 HIP SDK 和匹配目标。[构建和验收](knowledge/decisions/candle-rocm.md) |
 | Vulkan 硬件推理 | `qwen-vulkan`、`voxcpm-vulkan`、`omnivoice-vulkan` | 本地显式选择或已验收的校准 Auto，VoxCPM2 仅 Q8；[组合测试和驱动检测](knowledge/decisions/candle-vulkan.md) |
 | Candle 加速 | `qwen-cuda` / `qwen-metal`、`voxcpm-cuda` / `voxcpm-metal`、`omnivoice-cuda` / `omnivoice-metal`、`cosyvoice3-cuda` / `cosyvoice3-metal`、`moss-candle-cuda` / `moss-candle-metal`、`moss-nano-candle-cuda` / `moss-nano-candle-metal` | 启用对应适配器及计算库加速；按目标平台门控 |
 | IndexTTS 加速 | `indextts-metal`、`indextts-cuda-cudnn` | 启用 IndexTTS 及对应设备；CUDA 使用 cuDNN 卷积，需要原生工具链 |
