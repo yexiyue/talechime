@@ -119,7 +119,7 @@ fn fused_residual(
     _w: &Tensor,
     _eps: f64,
 ) -> Result<Option<(Tensor, Tensor)>> {
-    #[cfg(all(feature = "vulkan", candle_frame))]
+    #[cfg(feature = "vulkan")]
     if on_vulkan(_x) {
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *ENABLED.get_or_init(|| std::env::var_os("TALECHIME_DISABLE_FRAME").is_none()) {
@@ -334,7 +334,7 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(all(feature = "vulkan", candle_frame))]
+    #[cfg(feature = "vulkan")]
     #[test]
     #[ignore = "requires Vulkan"]
     fn vulkan_residual_preserves_half_rounding() -> Result<()> {

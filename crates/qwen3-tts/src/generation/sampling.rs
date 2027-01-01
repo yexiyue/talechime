@@ -149,7 +149,7 @@ pub(crate) fn sample_with_id(
     config: &GenerationConfig,
     ctx: &mut SamplingContext,
 ) -> Result<(Tensor, u32)> {
-    #[cfg(all(feature = "vulkan", candle_frame))]
+    #[cfg(feature = "vulkan")]
     if logits.device().is_vulkan()
         && ctx.seeded
         && config.top_k == 50
@@ -498,7 +498,7 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(all(feature = "vulkan", candle_frame))]
+    #[cfg(feature = "vulkan")]
     #[test]
     #[ignore = "requires Vulkan"]
     fn vulkan_nucleus_draws_keep_seed_and_tie_fallback() -> Result<()> {

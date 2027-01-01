@@ -4,6 +4,14 @@
 [Candle 0.11.1 的 9d8617ea](https://github.com/yexiyue/candle/commit/9d8617ea724b4cb0d057433cdb1de20e757c53e6)。
 本次没有发版。性能探针的历史结果不代表正式流式交付速度。
 
+## 2027-01-01 · 固定 Windows 优化版本
+
+工作区固定来源已更新到 [89cc2e5d](https://github.com/yexiyue/candle/commit/89cc2e5d7737d12bed45f4ffdbe28e39d7bf3922)。
+此前 Windows 测试依赖本地补丁和构建开关，其他机器只拉取 TaleChime 会遗漏采样和残差算子。
+现在直接由模型的 Vulkan feature 编译，运行时仍检查设备能力。跨工作区接入见[开发指南](../../development.md)。
+[RTX 5070 长句记录](../../records/tts-core/rtx5070-vulkan-decoder-2027-01-01.md)对应清理前的测试。
+Qwen 跨帧重放存在输出漂移，保持默认关闭。Metal 性能和音质需在 Mac 上独立验证。
+
 ## 模型选择
 
 | 本地 feature | 适用范围 | 模型实现 |

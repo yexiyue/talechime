@@ -29,6 +29,17 @@ Candle core/nn/transformers/metal-kernels 的 fork 来源统一在根 `[patch.cr
 CUDA、Metal、Vulkan feature 由各模型 manifest 直接启用，Metal 探测保留在 backends 内部；详见
 [来源与发布策略](legal/candle/SOURCE.md)。组合启用模型时须检查 feature 合并后的依赖与测试。
 
+三模型跨平台接续时直接使用仓库锁文件。无需本地 Candle 路径或额外构建开关。
+从其他工作区通过路径引用 TaleChime 时，宿主根清单也要同步上述四个补丁及 revision，
+并更新宿主锁文件。更换 Candle 提交时同步检查 `cache_identity::CANDLE_RUNTIME`。
+
+```bash
+# macOS 上检查 Metal 组合编译
+cargo check --locked -p talechime-backends --no-default-features --features qwen-metal,voxcpm-metal,omnivoice-metal
+# Windows 上检查 Vulkan 探针
+cargo test --locked -p talechime-backends --no-default-features --features qwen-vulkan,voxcpm-vulkan,omnivoice-vulkan --example native_probe
+```
+
 ```bash
 cargo test --locked --workspace --lib --tests --examples
 cargo clippy --locked --workspace --all-targets -- -D warnings

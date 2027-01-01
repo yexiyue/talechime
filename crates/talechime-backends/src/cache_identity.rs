@@ -3,7 +3,7 @@ use std::path::Path;
 use talechime_protocol::Device;
 
 // Recompute performance choices and audio derived from a different execution graph.
-pub(crate) const CANDLE_RUNTIME: &str = "candle-0.11.1:9d8617ea";
+pub(crate) const CANDLE_RUNTIME: &str = "candle-0.11.1:89cc2e5d";
 
 pub(crate) fn identity(
     implementation: &str,
