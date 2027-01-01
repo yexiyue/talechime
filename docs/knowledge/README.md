@@ -1,5 +1,7 @@
 # 项目知识库
 
+[VoxCPM2 Vulkan 首次参考编码](../records/tts-core/voxcpm-vulkan-reference-2027-01-01.md)记录单次卷积超过批预算时的因果分块、缓存一致性与验证边界。后续[参考编码合批](../records/tts-core/voxcpm-vulkan-batching-2027-01-01.md)补充双卡验证与首段延迟。
+
 [统一 GPU 分支与 Windows HIP 构建](../records/tts-core/gpu-inference-windows-2027-01-01.md)记录分支来源、SDK 布局、设备拒绝和待验项。
 [Windows 可移植 Vulkan 验收](../records/tts-core/portable-vulkan-windows-2027-01-01.md)保留 RTX 性能、AMD 超时及 OmniVoice 注意力修复证据。
 

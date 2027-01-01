@@ -74,7 +74,9 @@ Windows PE 导入表仅在 ROCm 和联合 CLI 中找到 amdhip64_7.dll。默认�
 
 Qwen 和 Omni 共 32 份 WAV，20 次正式热样本 PCM 均匹配各自的历史默认热样本。全部扫描无满幅或非有限值。SenseVoice 长句 CER 0，短句「织声」识别为「之声」，CER 12.5%。Qwen 长句冷运行 10.32 秒、热运行 10.48 秒，冷热漂移仍在。Omni 首包仍需等待整句。试听页用原始音频的同一时钟做 A/B 切换和匿名播放，四组浏览器控件测试通过，未完成主观听感评估。
 
-### 阻断项 · 固定参考首次编码
+### 原始阻断项 · 固定参考首次编码
+
+以下保留故障现场。[分块修复与复测](voxcpm-vulkan-reference-2027-01-01.md)更新了 RTX Vulkan 首次编码状态，不改变 Radeon 待验结论。
 
 本地时间 19:15:41 与 19:15:55，两个独立 Vox 进程均在加载 2B Q8_0 后、写出首份参考特征缓存或音频前返回 `vulkan wait_for_fences failed: ERROR_DEVICE_LOST`。Windows 两次 nvlddmkm 153，另见 LiveKernelEvent 141 和 WATCHDOG。短句请求包含首段取消，长句未设置取消。仅能确认固定参考和转写输入正确，未确认续写成功。两次均失败后停止该路径。未替换音色、复用旧特征或修改系统超时。后续独立 Omni 进程可执行，不说明故障上下文已恢复。
 

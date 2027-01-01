@@ -3,6 +3,13 @@ use crate::weights::Weights;
 use candle_core::{Module, Result, Tensor};
 use candle_nn::fused::Snake;
 
+const ENCODER_STRIDES: [usize; 4] = [2, 5, 8, 8];
+pub(crate) const PATCH_FRAMES: usize = 4;
+
+pub(crate) fn patch_samples() -> usize {
+    PATCH_FRAMES * ENCODER_STRIDES.iter().product::<usize>()
+}
+
 struct Conv {
     weight: Tensor,
     bias: Tensor,
@@ -173,7 +180,7 @@ impl Codec {
         let first = Conv::load(w, "audio_vae.encoder.block.0", 1, 1, 1, 6)?;
         let mut enc = Vec::new();
         let mut c = 128;
-        for (i, s) in [2, 5, 8, 8].into_iter().enumerate() {
+        for (i, s) in ENCODER_STRIDES.into_iter().enumerate() {
             let p = format!("audio_vae.encoder.block.{}", i + 1);
             let res = [1, 3, 9]
                 .into_iter()
@@ -287,6 +294,31 @@ impl Codec {
     }
     pub fn encode(&mut self, x: &Tensor, cancel: &impl Fn() -> bool) -> Result<Tensor> {
         self.reset();
+        let samples = x.dim(2)?;
+        // Bound long Vulkan convolutions without resetting causal history.
+        // Encode two patches together and drain at most two blocks at a time.
+        let block_samples = 2 * patch_samples();
+        if !x.device().is_vulkan() || samples <= block_samples {
+            return self.encode_block(x, cancel);
+        }
+
+        let blocks = samples.div_ceil(block_samples);
+        let mut encoded = Vec::with_capacity(blocks);
+        for i in 0..blocks {
+            if cancel() {
+                candle_core::bail!("generation cancelled");
+            }
+            let start = i * block_samples;
+            let block = x.narrow(2, start, block_samples.min(samples - start))?;
+            encoded.push(self.encode_block(&block, cancel)?);
+            if encoded.len().is_multiple_of(2) || encoded.len() == blocks {
+                x.device().synchronize()?;
+            }
+        }
+        Tensor::cat(&encoded, 2)
+    }
+
+    fn encode_block(&mut self, x: &Tensor, cancel: &impl Fn() -> bool) -> Result<Tensor> {
         let mut x = self.first.forward(x)?;
         for b in &mut self.enc {
             if cancel() {
@@ -319,6 +351,51 @@ impl Codec {
 mod tests {
     use super::*;
     use candle_core::DType;
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    #[ignore = "requires Vulkan and a local VoxCPM2 acoustic GGUF"]
+    fn vulkan_reference_preserves_patch_boundaries_and_reset() -> anyhow::Result<()> {
+        let file = std::path::PathBuf::from(std::env::var("VOX_CODEC_TEST_MODEL")?)
+            .join("VoxCPM2-Acoustic-F16.gguf");
+        let device = candle_core::Device::new_vulkan(0)?;
+        let mut weights = Weights::open(&file, &device, DType::F16)?;
+        let mut codec = Codec::load(&mut weights)?;
+        // Two paired blocks followed by an unpaired tail.
+        let patch_len = patch_samples();
+        let n = 5 * patch_len;
+        let samples = (0..n)
+            .map(|i| (i as f32 * 0.037).sin() * 0.3)
+            .collect::<Vec<_>>();
+        let x = Tensor::from_vec(samples, (1, 1, n), &device)?.to_dtype(DType::F16)?;
+        let read = |y: Tensor| y.to_dtype(DType::F32)?.flatten_all()?.to_vec1::<f32>();
+        let actual = read(codec.encode(&x, &|| false)?)?;
+        assert_eq!(actual.len(), 64 * 20);
+        assert!(actual.iter().all(|s| s.is_finite()));
+        codec.reset();
+        let mut baseline = Vec::new();
+        for start in (0..n).step_by(patch_len) {
+            let patch = x.narrow(2, start, patch_len)?;
+            baseline.push(codec.encode_block(&patch, &|| false)?);
+            device.synchronize()?;
+        }
+        let expected = read(Tensor::cat(&baseline, 2)?)?;
+        assert_eq!(actual, expected);
+
+        // Cancel before the second block, after one check per encoder layer.
+        let checks_per_block = 1 + codec.enc.len();
+        let calls = std::cell::Cell::new(0);
+        let err = codec
+            .encode(&x, &|| {
+                calls.set(calls.get() + 1);
+                calls.get() > checks_per_block
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("generation cancelled"), "{err}");
+        assert_eq!(read(codec.encode(&x, &|| false)?)?, expected);
+        Ok(())
+    }
+
     fn tensor(fixture: &serde_json::Value, key: &str) -> Tensor {
         let v = &fixture[key];
         let shape: Vec<usize> = serde_json::from_value(v["shape"].clone()).unwrap();

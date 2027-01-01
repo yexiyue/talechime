@@ -1,4 +1,5 @@
 //! Request-local caches and cancellation boundaries around native Candle inference.
+use crate::codec::PATCH_FRAMES;
 use crate::timing::{Timings, measure};
 use crate::{
     acoustic::Acoustic, codec::Codec, tokenizer::Tokenizer, transformer::Transformer,
@@ -374,7 +375,8 @@ impl Model {
         if cancel() {
             candle_core::bail!("generation cancelled");
         }
-        let padding = (2560 - samples.len() % 2560) % 2560;
+        let patch = crate::codec::patch_samples();
+        let padding = (patch - samples.len() % patch) % patch;
         let mut padded = Vec::with_capacity(samples.len() + padding);
         if transcript.is_some() {
             padded.resize(padding, 0.0);
@@ -388,7 +390,7 @@ impl Model {
         let encoded = self.codec.encode(&x, cancel)?;
         let frames = encoded.dim(2)?;
         let features = encoded
-            .reshape((64, frames / 4, 4))?
+            .reshape((64, frames / PATCH_FRAMES, PATCH_FRAMES))?
             .transpose(0, 1)?
             .transpose(1, 2)?
             .contiguous()?;
