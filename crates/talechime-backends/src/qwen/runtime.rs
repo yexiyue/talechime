@@ -25,12 +25,13 @@ pub(super) fn run(
     directory: PathBuf,
     source: talechime_qwen3_tts::ModelFiles,
     variant: super::models::Model,
-    device: Device,
+    execution: crate::devices::execution::Execution,
     recovery: Option<mpsc::Sender<Event>>,
     mut jobs: mpsc::Receiver<Request>,
     ready: oneshot::Sender<Result<(), BackendError>>,
 ) {
-    let model = load(&source, device);
+    let device = execution.device;
+    let model = execution.initialize(|| load(&source, device));
     let mut model = match model {
         Ok(model) => model,
         Err(error) => {

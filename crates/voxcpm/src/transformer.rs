@@ -96,7 +96,7 @@ pub(crate) struct Transformer {
 }
 pub(crate) struct Cache {
     kv: Vec<Option<(Tensor, Tensor)>>,
-    pub position: usize,
+    position: usize,
     limit: usize,
 }
 impl Cache {
@@ -106,6 +106,48 @@ impl Cache {
             position: 0,
             limit,
         }
+    }
+
+    fn checked_end(&self, count: usize) -> Result<usize> {
+        match self.position.checked_add(count) {
+            Some(end) if count > 0 && end <= self.limit => Ok(end),
+            _ => candle_core::bail!("Transformer context limit exceeded"),
+        }
+    }
+
+    // Only the live prefix is visible to attention. The caller advances the
+    // cursor once all layers succeed and drops this request's cache on error.
+    fn append_preallocated(
+        &mut self,
+        layer: usize,
+        k: &Tensor,
+        v: &Tensor,
+    ) -> Result<(Tensor, Tensor)> {
+        let (batch, heads, count, width) = k.dims4()?;
+        let end = self.checked_end(count)?;
+        if v.dims() != k.dims() || v.dtype() != k.dtype() || !v.device().same_device(k.device()) {
+            candle_core::bail!("incompatible key/value append");
+        }
+        let slot = &mut self.kv[layer];
+        let offset = self.position;
+        if slot.as_ref().is_none_or(|(old, _)| old.dims()[2] < end) {
+            let cap = end
+                .checked_next_power_of_two()
+                .unwrap_or(self.limit)
+                .min(self.limit);
+            let shape = (batch, heads, cap, width);
+            let keys = Tensor::zeros(shape, k.dtype(), k.device())?;
+            let values = Tensor::zeros(shape, v.dtype(), v.device())?;
+            if let Some((old_k, old_v)) = slot.as_ref() {
+                keys.slice_set(&old_k.narrow(2, 0, offset)?.contiguous()?, 2, 0)?;
+                values.slice_set(&old_v.narrow(2, 0, offset)?.contiguous()?, 2, 0)?;
+            }
+            *slot = Some((keys, values));
+        }
+        let (keys, values) = slot.as_ref().expect("initialized cache");
+        keys.slice_set(&k.contiguous()?, 2, offset)?;
+        values.slice_set(&v.contiguous()?, 2, offset)?;
+        Ok((keys.narrow(2, 0, end)?, values.narrow(2, 0, end)?))
     }
 }
 
@@ -121,15 +163,7 @@ fn fused_residual(
 ) -> Result<Option<(Tensor, Tensor)>> {
     #[cfg(feature = "vulkan")]
     if on_vulkan(_x) {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *ENABLED.get_or_init(|| std::env::var_os("TALECHIME_DISABLE_FRAME").is_none()) {
-            return candle_core::vulkan_backend::shaders::try_residual_norm(
-                _y,
-                _x,
-                _w,
-                _eps as f32,
-            );
-        }
+        return candle_core::vulkan_backend::shaders::try_residual_norm(_y, _x, _w, _eps as f32);
     }
     Ok(None)
 }
@@ -207,8 +241,8 @@ impl Transformer {
     ) -> Result<Tensor> {
         let (b, t, _) = input.dims3()?;
         let offset = cache.as_ref().map_or(0, |c| c.position);
-        if cache.as_ref().is_some_and(|c| offset + t > c.limit) {
-            candle_core::bail!("Transformer context limit exceeded");
+        if let Some(c) = cache.as_ref() {
+            c.checked_end(t)?;
         }
         let mut x = input.clone();
         let mut normalized = None;
@@ -228,37 +262,19 @@ impl Transformer {
                 Some(rope) => rope.apply_qk_f32(&q, &k, offset)?,
                 None => (q, k),
             };
-            let (k, v) = if let Some(c) = cache.as_mut()
-                && on_vulkan(&k)
-            {
-                let end = offset + t;
-                let slot = &mut c.kv[index];
-                // Grow geometrically. Only the live prefix participates in attention.
-                if slot.as_ref().is_none_or(|(old, _)| old.dims()[2] < end) {
-                    let cap = end.next_power_of_two().min(c.limit);
-                    let keys = Tensor::zeros((b, 2, cap, 128), k.dtype(), k.device())?;
-                    let values = Tensor::zeros((b, 2, cap, 128), v.dtype(), v.device())?;
-                    if let Some((old_k, old_v)) = slot.as_ref() {
-                        keys.slice_set(&old_k.narrow(2, 0, offset)?.contiguous()?, 2, 0)?;
-                        values.slice_set(&old_v.narrow(2, 0, offset)?.contiguous()?, 2, 0)?;
-                    }
-                    *slot = Some((keys, values));
+            let (k, v) = match cache.as_mut() {
+                Some(c) if on_vulkan(&k) => c.append_preallocated(index, &k, &v)?,
+                Some(c) => {
+                    let pair = match &c.kv[index] {
+                        Some((oldk, oldv)) => {
+                            (Tensor::cat(&[oldk, &k], 2)?, Tensor::cat(&[oldv, &v], 2)?)
+                        }
+                        None => (k, v),
+                    };
+                    c.kv[index] = Some(pair.clone());
+                    pair
                 }
-                let (keys, values) = slot.as_ref().expect("initialized cache");
-                keys.slice_set(&k.contiguous()?, 2, offset)?;
-                values.slice_set(&v.contiguous()?, 2, offset)?;
-                (keys.narrow(2, 0, end)?, values.narrow(2, 0, end)?)
-            } else if let Some(c) = cache.as_mut() {
-                let pair = match &c.kv[index] {
-                    Some((oldk, oldv)) => {
-                        (Tensor::cat(&[oldk, &k], 2)?, Tensor::cat(&[oldv, &v], 2)?)
-                    }
-                    None => (k, v),
-                };
-                c.kv[index] = Some(pair.clone());
-                pair
-            } else {
-                (k, v)
+                None => (k, v),
             };
             let attended = attention(&q, &k, &v, self.causal, offset)?
                 .transpose(1, 2)?
@@ -277,10 +293,11 @@ impl Transformer {
                 x = (&residual + &down)?;
             }
         }
+        let output = normalized.map_or_else(|| norm(&x, &self.norm, self.eps), Ok)?;
         if let Some(c) = cache {
             c.position += t;
         }
-        normalized.map_or_else(|| norm(&x, &self.norm, self.eps), Ok)
+        Ok(output)
     }
 }
 
@@ -291,6 +308,46 @@ mod tests {
         Device,
         quantized::{GgmlDType, QTensor},
     };
+
+    fn check_kv_append(device: &Device) -> Result<()> {
+        let mut cache = Cache::new(2, 7);
+        let data = Tensor::arange(0f32, 56., device)?
+            .reshape((1, 7, 2, 4))?
+            .transpose(1, 2)?;
+        let values = (data.clone() + 100.)?;
+        let flat = |x: Tensor| x.contiguous()?.flatten_all()?.to_vec1::<f32>();
+        for count in [3, 1, 2, 1] {
+            let end = cache.checked_end(count)?;
+            for layer in 0..2 {
+                let (k, v) = cache.append_preallocated(
+                    layer,
+                    &data.narrow(2, cache.position, count)?,
+                    &values.narrow(2, cache.position, count)?,
+                )?;
+                assert_eq!(k.dims(), &[1, 2, end, 4]);
+                assert_eq!(flat(k)?, flat(data.narrow(2, 0, end)?)?);
+                assert_eq!(flat(v)?, flat(values.narrow(2, 0, end)?)?);
+            }
+            cache.position = end;
+        }
+        let extra = data.narrow(2, 0, 1)?;
+        assert!(cache.append_preallocated(0, &extra, &extra).is_err());
+        assert!(cache.checked_end(usize::MAX).is_err());
+        assert_eq!(flat(cache.kv[0].as_ref().unwrap().0.clone())?, flat(data)?);
+        Ok(())
+    }
+
+    #[test]
+    fn kv_growth_keeps_prefix_excludes_spare_rows_and_checks_limit() -> Result<()> {
+        check_kv_append(&Device::Cpu)
+    }
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    #[ignore = "requires Vulkan hardware, no model files"]
+    fn vulkan_kv_growth_matches_strided_source() -> Result<()> {
+        check_kv_append(&crate::vulkan_device(0)?)
+    }
 
     #[cfg(feature = "vulkan")]
     #[test]

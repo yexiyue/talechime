@@ -39,9 +39,8 @@ pub(crate) fn validate_device(device: &Device) -> anyhow::Result<()> {
         Device::Vulkan(gpu) => {
             anyhow::ensure!(
                 !gpu.is_cpu_device(),
-                "Vulkan device {} ({}) is a software CPU implementation",
-                gpu.ordinal(),
-                gpu.name()
+                "Vulkan device {} is a software CPU implementation",
+                gpu.ordinal()
             );
             Ok(())
         }

@@ -1,5 +1,21 @@
 use super::*;
 
+#[test]
+fn compact_projection_excludes_prompt_and_padding_in_both_cfg_rows() -> Result<()> {
+    let hidden = Tensor::arange(0f32, 24., &Device::Cpu)?.reshape((2, 6, 2))?;
+    for (cond, target) in [(5, 2), (6, 1), (6, 6)] {
+        let selected = target_hidden_states(&hidden, cond, target)?;
+        assert_eq!(selected.dims(), &[2, target, 2]);
+        let expected: Vec<f32> = (2 * (cond - target)..2 * cond)
+            .chain(12..12 + 2 * target)
+            .map(|i| i as f32)
+            .collect();
+        assert_eq!(selected.flatten_all()?.to_vec1::<f32>()?, expected);
+    }
+    assert!(target_hidden_states(&hidden, 1, 2).is_err());
+    Ok(())
+}
+
 fn check_greedy_confidence(device: &Device) -> Result<()> {
     for width in [1024, 1025, 4097] {
         // Repeated maxima, different rows, and a mask token with the largest raw logit.

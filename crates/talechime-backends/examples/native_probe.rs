@@ -103,6 +103,7 @@ async fn run() -> anyhow::Result<()> {
         let load = resolved.load_existing(
             talechime_backends::PrepareOptions {
                 device,
+                voice: Some(args[6].clone()),
                 ..Default::default()
             },
             tx,

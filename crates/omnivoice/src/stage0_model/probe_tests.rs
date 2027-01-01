@@ -1,5 +1,22 @@
 use super::*;
 
+// A fixed-shape F16 matmul for isolated device checks.
+fn sync_probe_canary(device: &Device) -> Option<(Tensor, Tensor)> {
+    // This GPU canary uses F16, which CPU Accelerate matmul does not support.
+    if device.is_cpu() {
+        return None;
+    }
+    let lhs = Tensor::rand(0f32, 1f32, (300, 1024), device)
+        .ok()?
+        .to_dtype(DType::F16)
+        .ok()?;
+    let rhs = Tensor::rand(0f32, 1f32, (1024, 1024), device)
+        .ok()?
+        .to_dtype(DType::F16)
+        .ok()?;
+    Some((lhs, rhs))
+}
+
 #[test]
 fn cpu_canary_skips_unsupported_f16_gemm() {
     assert!(sync_probe_canary(&Device::Cpu).is_none());

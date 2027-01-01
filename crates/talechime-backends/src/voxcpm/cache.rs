@@ -30,9 +30,27 @@ impl Saved {
     }
 }
 /// Keep at most one encoded voice resident on the model device.
-#[derive(Default)]
-pub(super) struct Cache(Option<(Identity, Reference)>);
+pub(super) struct Cache {
+    resident: Option<(Identity, Reference)>,
+    implementation: String,
+    persistent: bool,
+}
 impl Cache {
+    pub(super) fn new(execution: &crate::devices::execution::Execution, device: &Device) -> Self {
+        Self {
+            resident: None,
+            implementation: execution.cache_identity(format!(
+                "voxcpm-{}-{:?}",
+                crate::cache_identity::CANDLE_RUNTIME,
+                device.location()
+            )),
+            #[cfg(feature = "voxcpm-vulkan")]
+            persistent: !execution.calibrating,
+            #[cfg(not(feature = "voxcpm-vulkan"))]
+            persistent: true,
+        }
+    }
+
     pub(super) fn reference(
         &mut self,
         model: &mut Model,
@@ -48,11 +66,7 @@ impl Cache {
         let wav = path.join("reference.wav");
         let identity = Identity {
             // Encoded speech features also depend on the encoder kernels.
-            implementation: format!(
-                "voxcpm-{}-{:?}",
-                crate::cache_identity::CANDLE_RUNTIME,
-                device.location()
-            ),
+            implementation: self.implementation.clone(),
             model: variant.id().into(),
             revision: variant.revision().into(),
             weights: hex::encode(Sha256::digest(variant.manifest().as_bytes())),
@@ -61,18 +75,18 @@ impl Cache {
             transcript: Some(record.transcript),
         };
         anyhow::ensure!(!cancel(), "reference encoding cancelled");
-        if let Some((key, reference)) = &self.0
-            && *key == identity
-        {
+        if let Some((_, reference)) = self.resident.as_ref().filter(|(key, _)| key == &identity) {
             return Ok(Reference {
                 features: reference.features.clone(),
                 transcript: reference.transcript.clone(),
             });
         }
-        self.0 = None;
+        self.resident = None;
         let cache = path.join(FILE);
-        let saved = std::fs::metadata(&cache)
-            .ok()
+        let saved = self
+            .persistent
+            .then(|| std::fs::metadata(&cache).ok())
+            .flatten()
             .filter(|m| m.len() <= 2_000_000)
             .and_then(|_| std::fs::read(&cache).ok())
             .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
@@ -98,10 +112,12 @@ impl Cache {
                     .to_vec1()?,
             };
             anyhow::ensure!(saved.valid(&identity), "invalid Candle reference features");
-            let temporary = tempfile::NamedTempFile::new_in(&path)?;
-            serde_json::to_writer(temporary.as_file(), &saved)?;
-            anyhow::ensure!(!cancel(), "reference encoding cancelled");
-            temporary.persist(&cache)?;
+            if self.persistent {
+                let temporary = tempfile::NamedTempFile::new_in(&path)?;
+                serde_json::to_writer(temporary.as_file(), &saved)?;
+                anyhow::ensure!(!cancel(), "reference encoding cancelled");
+                temporary.persist(&cache)?;
+            }
             reference
         };
         anyhow::ensure!(!cancel(), "reference encoding cancelled");
@@ -109,7 +125,7 @@ impl Cache {
             features: reference.features.clone(),
             transcript: reference.transcript.clone(),
         };
-        self.0 = Some((identity, reference));
+        self.resident = Some((identity, reference));
         Ok(result)
     }
 }

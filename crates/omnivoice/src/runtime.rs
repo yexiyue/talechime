@@ -413,6 +413,22 @@ mod tests {
     }
 
     #[test]
+    fn audio_precision_stays_f32_for_every_backbone_override() {
+        for dtype in [
+            super::DTypeSpec::Auto,
+            super::DTypeSpec::F32,
+            super::DTypeSpec::F16,
+            super::DTypeSpec::BF16,
+        ] {
+            let options = super::RuntimeOptions::new(".").with_dtype(dtype);
+            assert_eq!(
+                options.resolve_audio_dtype_for_runtime_device(&candle_core::Device::Cpu),
+                DType::F32
+            );
+        }
+    }
+
+    #[test]
     fn auto_activations_are_f32_on_cpu() {
         assert_eq!(
             activation_dtype(

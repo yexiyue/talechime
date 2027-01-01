@@ -11,3 +11,6 @@ pub mod calibration;
     feature = "kokoro",
 ))]
 pub(crate) mod metal;
+
+#[cfg(any(feature = "qwen", feature = "voxcpm", feature = "omnivoice"))]
+pub(crate) mod execution;

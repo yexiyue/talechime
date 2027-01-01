@@ -21,6 +21,33 @@ impl Default for PrepareOptions {
     }
 }
 impl ResolvedModel {
+    /// Calibrate a supported Vulkan model using existing, verified local weights.
+    /// Run on a LocalSet. Dropping the future cancels without promoting a trial.
+    /// Returns a JSON report; only accepted decisions are published.
+    pub async fn calibrate_vulkan(
+        &self,
+        voice: &str,
+        progress: mpsc::Sender<Event>,
+    ) -> anyhow::Result<String> {
+        #[cfg(any(
+            feature = "qwen-vulkan",
+            feature = "voxcpm-vulkan",
+            feature = "omnivoice-vulkan"
+        ))]
+        {
+            super::vulkan::calibrate(self, voice, progress).await
+        }
+        #[cfg(not(any(
+            feature = "qwen-vulkan",
+            feature = "voxcpm-vulkan",
+            feature = "omnivoice-vulkan"
+        )))]
+        {
+            let _ = (voice, progress);
+            anyhow::bail!("Vulkan calibration is not compiled")
+        }
+    }
+
     /// Inspect once and retain precisely the missing files for explicit host confirmation.
     #[cfg(any(
         feature = "voxcpm",
@@ -53,7 +80,7 @@ impl ResolvedModel {
         options: PrepareOptions,
         progress: mpsc::Sender<Event>,
     ) -> anyhow::Result<Rc<dyn Backend>> {
-        self.prepare_inner(options, progress, true).await
+        Ok(self.prepare_inner(options, progress, true, true).await?.0)
     }
     /// Load only existing files. This path never invokes resource preparation.
     pub async fn load_existing(
@@ -61,6 +88,10 @@ impl ResolvedModel {
         options: PrepareOptions,
         progress: mpsc::Sender<Event>,
     ) -> anyhow::Result<Rc<dyn Backend>> {
+        self.ensure_ready().await?;
+        Ok(self.prepare_inner(options, progress, false, true).await?.0)
+    }
+    pub(super) async fn ensure_ready(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.adapter
                 .resource_status(&self.root, &self.downloads)
@@ -68,14 +99,27 @@ impl ResolvedModel {
                 == crate::ResourceStatus::Ready,
             "model resources are not ready; prepare explicitly first"
         );
-        self.prepare_inner(options, progress, false).await
+        Ok(())
     }
-    async fn prepare_inner(
+    pub(super) fn calibration_key(&self) -> String {
+        calibration::key(
+            "tts",
+            &format!(
+                "{}:{}:{}",
+                self.capabilities.backend,
+                self.adapter.id(),
+                self.revision()
+            ),
+        )
+    }
+
+    pub(super) async fn prepare_inner(
         &self,
         options: PrepareOptions,
         progress: mpsc::Sender<Event>,
         prepare_resources: bool,
-    ) -> anyhow::Result<Rc<dyn Backend>> {
+        _use_vulkan_records: bool,
+    ) -> anyhow::Result<(Rc<dyn Backend>, Device)> {
         super::validate_storage_paths(&self.root, &self.cache, self.downloads.cache_dir())?;
         if self.capabilities.cloning {
             let entry = self
@@ -84,7 +128,13 @@ impl ResolvedModel {
             super::reference::validate_location(&self.root, &entry)?;
         }
         let mut available = self.available_devices();
-        // Vulkan is explicit-only, including when reading cached calibration.
+        // Ordinary calibration cannot promote Vulkan. Resolve the actual comparator first.
+        #[cfg(any(
+            feature = "qwen-vulkan",
+            feature = "voxcpm-vulkan",
+            feature = "omnivoice-vulkan"
+        ))]
+        let vulkan_available = available.contains(&Device::Vulkan);
         if options.device == Device::Auto {
             available.retain(|device| *device != Device::Vulkan);
         }
@@ -112,17 +162,7 @@ impl ResolvedModel {
         };
         let key =
             (options.device == Device::Auto && options.calibrate && self.adapter.calibrates())
-                .then(|| {
-                    calibration::key(
-                        "tts",
-                        &format!(
-                            "{}:{}:{}",
-                            self.capabilities.backend,
-                            self.adapter.id(),
-                            self.revision()
-                        ),
-                    )
-                });
+                .then(|| self.calibration_key());
         let cached = key
             .as_deref()
             .and_then(|key| calibration::cached_for(&self.cache, "tts", key, &available));
@@ -131,6 +171,46 @@ impl ResolvedModel {
         }
         if prepare_resources {
             self.prepare_resources(progress.clone()).await?;
+        }
+        let pending = candidate.filter(|_| {
+            options.device == Device::Auto
+                && cached.is_none()
+                && !voice.is_empty()
+                && available.contains(&Device::Cpu)
+                && options.calibrate
+                && self.adapter.calibrates()
+        });
+        #[cfg(any(
+            feature = "qwen-vulkan",
+            feature = "voxcpm-vulkan",
+            feature = "omnivoice-vulkan"
+        ))]
+        if _use_vulkan_records
+            && vulkan_available
+            && pending.is_none()
+            && (options.device == Device::Vulkan
+                || (options.device == Device::Auto && key.is_some()))
+        {
+            match super::vulkan::accepted(self, voice, selected, key.as_deref(), progress.clone())
+                .await
+            {
+                Ok(Some((backend, reason))) => {
+                    let _ = progress
+                        .send(self.device_status(Device::Vulkan, Some(reason)))
+                        .await;
+                    return Ok((backend, Device::Vulkan));
+                }
+                Ok(None) => {}
+                Err(error) if options.device == Device::Auto => {
+                    let _ = progress
+                        .send(self.device_status(
+                            selected,
+                            Some(format!("Vulkan preparation failed: {error}")),
+                        ))
+                        .await;
+                }
+                Err(error) => return Err(error),
+            }
         }
         let mut backend = match self
             .adapter
@@ -168,15 +248,7 @@ impl ResolvedModel {
             }
             Err(error) => return Err(error),
         };
-        if options.device == Device::Auto
-            && cached.is_none()
-            // Clone-only models cannot supply a calibration speaker implicitly.
-            && !voice.is_empty()
-            && available.contains(&Device::Cpu)
-            && options.calibrate
-            && self.adapter.calibrates()
-            && let Some(device) = candidate
-        {
+        if let Some(device) = pending {
             let _ = progress
                 .send(self.device_status(
                     Device::Cpu,
@@ -207,7 +279,7 @@ impl ResolvedModel {
                 }
                 Err(error) => format!("accelerator calibration failed: {error}"),
             };
-            if measured && let Some(key) = key {
+            if let Some(key) = key.filter(|_| measured) {
                 calibration::save(
                     &self.cache,
                     "tts",
@@ -237,7 +309,7 @@ impl ResolvedModel {
                 .load(&self.root, &self.downloads, progress, selected, true)
                 .await?;
         }
-        Ok(backend)
+        Ok((backend, selected))
     }
 }
 

@@ -62,11 +62,11 @@ pub(super) fn options_device(device: Device) -> Option<DeviceSpec> {
 pub(super) fn run(
     directory: PathBuf,
     source: super::ModelFiles,
-    device: Device,
+    execution: crate::devices::execution::Execution,
     mut jobs: mpsc::Receiver<Request>,
     ready: oneshot::Sender<Result<(), BackendError>>,
 ) {
-    let pipeline = match pipeline(source, device, 42) {
+    let pipeline = match execution.initialize(|| pipeline(source, execution.device, 42)) {
         Ok(model) => model,
         Err(error) => {
             let _ = ready.send(Err(BackendError::Initialize(error.to_string())));

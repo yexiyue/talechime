@@ -329,16 +329,15 @@ impl Stage0Qwen3Attention {
         {
             return attention_sdpa(&q, &k, &v, attention_mask, scale as f32);
         }
-        // Vulkan SDPA also depends on the adapter's storage limits and native
-        // kernel availability. Keep the unfused path on the same device.
+        // Select the unfused path before dispatch. A failed submission must
+        // terminate this request, even when a manual implementation exists.
         #[cfg(feature = "vulkan")]
-        if q.device().is_vulkan()
+        if matches!(q.device(), candle_core::Device::Vulkan(gpu) if gpu.native_kernels_enabled())
             && k.dim(2)? <= 256
             && self.head_dim <= 128
             && self.head_dim.is_multiple_of(2)
-            && let Ok(context) = attention_sdpa(&q, &k, &v, attention_mask, scale as f32)
         {
-            return Ok(context);
+            return attention_sdpa(&q, &k, &v, attention_mask, scale as f32);
         }
         if let Some(context) = cuda_grouped_attention(&q, &k, &v, attention_mask, scale)? {
             return Ok(context);

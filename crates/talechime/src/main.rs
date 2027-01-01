@@ -19,6 +19,21 @@ use std::path::PathBuf;
 
 #[derive(clap::Subcommand)]
 enum Commands {
+    /// Calibrate a local TTS model on the selected Vulkan device, without playback.
+    #[cfg(any(
+        feature = "qwen-vulkan",
+        feature = "voxcpm-vulkan",
+        feature = "omnivoice-vulkan"
+    ))]
+    CalibrateVulkan {
+        #[arg(long)]
+        backend: String,
+        #[arg(long)]
+        model: String,
+        /// Installed voice ID. Use a fixed reference for VoxCPM2.
+        #[arg(long)]
+        voice: String,
+    },
     /// List synthesis models, devices, built-in voices and generation parameters. No downloads.
     Models {
         #[arg(long)]
@@ -163,6 +178,38 @@ async fn main() -> anyhow::Result<()> {
         None => talechime_core::checkpoint::CheckpointStore::user_default()?,
     };
     let resources = Registry::new(args.model_dir)?;
+    #[cfg(any(
+        feature = "qwen-vulkan",
+        feature = "voxcpm-vulkan",
+        feature = "omnivoice-vulkan"
+    ))]
+    if let Some(Commands::CalibrateVulkan {
+        backend,
+        model,
+        voice,
+    }) = args.command
+    {
+        let resolved = resources.resolve(&backend, Some(&model))?;
+        return talechime::run_local(async {
+            let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+            let drain = async {
+                while let Some(event) = rx.recv().await {
+                    if let talechime_protocol::Event::DeviceStatus {
+                        selected,
+                        reason: Some(reason),
+                        ..
+                    } = event
+                    {
+                        eprintln!("{selected:?} {reason}");
+                    }
+                }
+            };
+            let (report, ()) = tokio::join!(resolved.calibrate_vulkan(&voice, tx), drain);
+            println!("{}", report?);
+            Ok(())
+        })
+        .await;
+    }
     if let Some(Commands::Models {
         backend,
         model,

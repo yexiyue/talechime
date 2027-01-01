@@ -216,8 +216,14 @@ impl QwenBackend {
             )));
         }
         // Recovery may replace the execution device; only fixed paths can reuse audio.
+        let execution = crate::devices::execution::Execution::capture(device)?;
         let cache_identity = (recovery.is_none() || device == Device::Cpu).then(|| {
-            crate::cache_identity::identity("qwen-candle", model.revision(), device, &directory)
+            execution.cache_identity(crate::cache_identity::identity(
+                "qwen-candle",
+                model.revision(),
+                device,
+                &directory,
+            ))
         });
         let (requests, jobs) = mpsc::channel::<Request>(1);
         let (ready, loaded) = oneshot::channel();
@@ -225,7 +231,7 @@ impl QwenBackend {
         let thread = std::thread::Builder::new()
             .name("qwen-inference".into())
             .spawn(move || {
-                runtime::run(directory, source, model, device, recovery, jobs, ready);
+                runtime::run(directory, source, model, execution, recovery, jobs, ready);
             })
             .map_err(|error| BackendError::Initialize(error.to_string()))?;
         // Own the thread before awaiting initialization: cancellation must join it.

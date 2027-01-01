@@ -358,3 +358,49 @@ async fn missing_resources_never_prepare_or_load() {
     assert_eq!(trace.prepares.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(trace.loads.borrow().is_empty());
 }
+
+#[tokio::test]
+async fn unsupported_calibration_never_prepares_downloads_or_loads() {
+    let root = tempfile::tempdir().unwrap();
+    let (model, trace) = model(root.path(), false);
+    let (tx, _rx) = mpsc::channel(1);
+    let error = model.calibrate_vulkan("voice", tx).await.unwrap_err();
+    assert!(error.to_string().contains("calibration"));
+    assert!(trace.loads.borrow().is_empty());
+    assert_eq!(trace.prepares.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(!model.cache.exists());
+}
+
+#[tokio::test]
+async fn local_loading_respects_explicit_vulkan_and_ignores_legacy_auto_evidence() {
+    let root = tempfile::tempdir().unwrap();
+    let (model, trace) = model(root.path(), false);
+    let (tx, _rx) = mpsc::channel(16);
+    cache(&model, Device::Vulkan);
+    for device in [Device::Vulkan, Device::Auto] {
+        trace.loads.borrow_mut().clear();
+        model
+            .load_existing(
+                PrepareOptions {
+                    device,
+                    calibrate: true,
+                    recovery: true,
+                    voice: None,
+                },
+                tx.clone(),
+            )
+            .await
+            .unwrap();
+        let loads = trace.loads.borrow();
+        if device == Device::Vulkan {
+            assert_eq!(*loads, [(Device::Vulkan, false)]);
+        } else {
+            assert!(
+                loads
+                    .iter()
+                    .all(|(selected, _)| *selected != Device::Vulkan)
+            );
+        }
+    }
+    assert_eq!(trace.prepares.load(std::sync::atomic::Ordering::SeqCst), 0);
+}

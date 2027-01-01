@@ -37,24 +37,6 @@ pub struct Frontend {
     duration_estimator: RuleDurationEstimator,
 }
 
-fn diagnose_prompt(
-    text: &str,
-    language: Option<&str>,
-    instruction: Option<&str>,
-    tokens: &[u32],
-    style_tokens: &[u32],
-) {
-    if std::env::var("TALECHIME_TEXT_DIAGNOSTICS").is_ok_and(|value| value == "1") {
-        eprintln!(
-            "TALECHIME_TEXT_DIAGNOSTIC {}",
-            serde_json::json!({
-                "backend":"omnivoice", "phase":"model_tokens", "execution_text":text,
-                "language":language, "instruction":instruction, "tokens":tokens, "style_tokens":style_tokens,
-            })
-        );
-    }
-}
-
 const MAX_TARGET_TOKENS: usize = 1_000_000;
 const MAX_GENERATION_STEPS: usize = 4096;
 
@@ -501,13 +483,6 @@ impl Frontend {
         let full_text = combine_text(text, ref_text.as_deref());
         let text_prompt = format!("<|text_start|>{full_text}<|text_end|>");
         let text_token_ids = tokenize_with_nonverbal_tags(&self.tokenizer, &text_prompt)?;
-        diagnose_prompt(
-            &text_prompt,
-            lang.as_deref(),
-            instruct.as_deref(),
-            &text_token_ids,
-            &style_token_ids,
-        );
 
         let style_len = style_token_ids.len();
         let text_len = text_token_ids.len();
@@ -622,13 +597,6 @@ impl Frontend {
         let full_text = combine_text(text, ref_text.as_deref());
         let text_prompt = format!("<|text_start|>{full_text}<|text_end|>");
         let text_token_ids = tokenize_with_nonverbal_tags(&self.tokenizer, &text_prompt)?;
-        diagnose_prompt(
-            &text_prompt,
-            lang.as_deref(),
-            instruct.as_deref(),
-            &text_token_ids,
-            &style_token_ids,
-        );
 
         let style_len = style_token_ids.len();
         let text_len = text_token_ids.len();

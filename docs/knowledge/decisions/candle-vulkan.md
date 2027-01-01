@@ -6,7 +6,7 @@
 
 ## 2027-01-01 · 固定 Windows 优化版本
 
-工作区固定来源已更新到 [89cc2e5d](https://github.com/yexiyue/candle/commit/89cc2e5d7737d12bed45f4ffdbe28e39d7bf3922)。
+Windows 分支当时固定到 [89cc2e5d](https://github.com/yexiyue/candle/commit/89cc2e5d7737d12bed45f4ffdbe28e39d7bf3922)。
 此前 Windows 测试依赖本地补丁和构建开关，其他机器只拉取 TaleChime 会遗漏采样和残差算子。
 现在直接由模型的 Vulkan feature 编译，运行时仍检查设备能力。跨工作区接入见[开发指南](../../development.md)。
 [RTX 5070 长句记录](../../records/tts-core/rtx5070-vulkan-decoder-2027-01-01.md)对应清理前的测试。
@@ -36,11 +36,35 @@ target/release/talechime --backend omnivoice --model 0.6b --tts-device vulkan ch
 Rust 宿主选择相同的模型 feature 后可指定 `talechime::Device::Vulkan`。
 JSON Lines v7 的设备值为 `"vulkan"`。旧客户端若穷举设备值需要更新。通过
 `compiled_devices` 确认编译选择，通过 `available_devices` 确认当前设备。显式指定不可用设备时在加载前报错。
-自动选择和自动校准仍使用原候选，语音设计也需显式选择。独立 GPU 引擎继续负责 CUDA。
+普通 Auto 和语音设计保留原策略。显式后端不会被校准结果覆盖。独立 GPU 引擎继续负责 CUDA。
 
 外层 Cargo 工作区要复制[根清单](../../../Cargo.toml)的四条 patch 并刷新锁文件。
 不要混用 registry 的同版 Candle 或旧的 Metal 补丁。[发布范围和许可归属](../../legal/candle/SOURCE.md)。
 切换实现后重新校准。合成缓存身份包括运行时版本及设备，VoxCPM2 编码缓存还区分设备位置，避免不同后端共用同精度但数值不同的参考特征。保留原始音频和模型 revision。
+
+## 本地校准和验收
+
+2027-01-01 的实现固定到 [Candle f507043e](https://github.com/yexiyue/candle/commit/f507043e3a644f7088f0e33061b4d678d81e0722)。设备按物理 UUID 和能力绑定。多卡机器可在进程启动前设置 `CANDLE_VULKAN_DEVICE` 为 `uuid:` 加 32 位十六进制标识，或唯一匹配的设备名子串。后者只适合当前机器。无唯一身份时允许显式默认推理，无法持久化调优。设备丢失后终止当前请求，该进程隔离故障设备。
+
+先备好本地模型与获授权的参考音色。使用和实际合成一致的构建、模型目录及缓存根。关闭占用该卡的推理进程，逐条执行。Windows RTX 对照需在有 CUDA 工具链的机器上同时编入对应 CUDA feature，macOS 对照使用 Metal。只编入 Vulkan 时首选对照可能是 CPU。核显与独显分别启动新进程，明确核对对照设备。
+
+```sh
+cargo build --locked --release -p talechime --no-default-features --features cli,qwen-vulkan,voxcpm-vulkan,omnivoice-vulkan,qwen-cuda,voxcpm-cuda,omnivoice-cuda
+target/release/talechime calibrate-vulkan --backend qwen --model 0.6b-customvoice --voice vivian
+target/release/talechime calibrate-vulkan --backend omnivoice --model 0.6b --voice narrator
+target/release/talechime calibrate-vulkan --backend voxcpm --model 2b-q8_0 --voice custom:fixed
+```
+
+`custom:fixed` 需替换成已安装的固定参考 ID。可通过 `--model-dir` 指定资源根。库入口为 `ResolvedModel::calibrate_vulkan`，与 CLI 共用本地适配器。入口校验本地文件，不负责下载。整个作业限时 30 分钟，在批次边界响应中断。进度走 stderr，报告走 stdout。不要并行运行多个基准。
+
+1. 用内置长短句和 seed 42 收集投影形状，OmniVoice 固定普通话。Candle 按估算运算量和出现次数选择至多五组半精度投影，独立检查输出、预热并交替计时。搜索上限为 30 秒、200 次运行额度、128 MiB 估算工作空间。注意力、融合算子与卷积按能力和布局分派。
+2. 有有效候选才对照默认 Vulkan 计划。每档预热后两轮 ABBA，保留四次热样本。至少一档 RTF 改善 5%，另一档退化不超过 3%，首段退化不超过 10%。固定样本的 PCM 必须完全一致。显式 Vulkan 无记录时走安全默认计划。
+3. 独立对照当前 Auto 实际选择的后端。两档生成时间均至少节省 15%，RTF 不得退化，首段退化不超过 10%。不匹配的 PCM 标记为 `review_required`。查看 `plan_comparison`、`auto_comparison` 和 `published`，仅有候选文件不能改变选卡。峰值为整个 Vulkan 上下文的分配高水位，包括同时常驻的对照实例。停止标记来自适配器的正常完成约束。
+4. `prepare` 与 `load_existing` 使用同一决策。仅 Auto 且 `PrepareOptions.calibrate` 开启时读取自动资格。普通请求不触发 Vulkan 搜索。运行中不替换快照，不跨后端重发音频。
+
+缓存根下的 `vulkan-tuning-v1` 存放不可变算子快照，`vulkan-calibration-v1` 保存按模型和条件原子替换的验收引用。驱动、精度、参考、计划或对照条件变化需要重新校准。编译缓存与两者独立。清理性能缓存前先停止校准，保留原始模型与参考音色。损坏或不匹配的记录不参与选择。
+
+[本轮记录](../../records/tts-core/portable-vulkan-macos-2027-01-01.md)列出真机覆盖和未决事项。以下为早期版本结果。
 
 ## 验证记录
 

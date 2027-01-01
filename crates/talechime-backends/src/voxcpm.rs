@@ -151,14 +151,19 @@ impl VoxBackend {
         }
         let caps = capabilities_for(&directory, model)
             .map_err(|e| BackendError::Initialize(e.to_string()))?;
-        let cache_identity =
-            crate::cache_identity::identity("voxcpm-candle", model.revision(), device, &directory);
+        let execution = crate::devices::execution::Execution::capture(device)?;
+        let cache_identity = execution.cache_identity(crate::cache_identity::identity(
+            "voxcpm-candle",
+            model.revision(),
+            device,
+            &directory,
+        ));
         let (requests, jobs) = mpsc::channel(1);
         let (ready, loaded) = oneshot::channel();
         let voice_directory = directory.clone();
         let thread = std::thread::Builder::new()
             .name("voxcpm-inference".into())
-            .spawn(move || runtime::run(directory, files, model, device, jobs, ready))
+            .spawn(move || runtime::run(directory, files, model, execution, jobs, ready))
             .map_err(|e| BackendError::Initialize(e.to_string()))?;
         // Own the thread before awaiting initialization: cancellation must join it.
         let backend = Self {

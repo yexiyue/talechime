@@ -30,15 +30,17 @@ pub(super) fn run(
     directory: PathBuf,
     files: super::models::ModelFiles,
     variant: super::models::Model,
-    device: Device,
+    execution: crate::devices::execution::Execution,
     mut jobs: mpsc::Receiver<Request>,
     ready: oneshot::Sender<Result<(), BackendError>>,
 ) {
-    let loaded = candle_device(device).and_then(|device| {
-        variant
-            .load_files(&files, &device, &|| ready.is_closed() || jobs.is_closed())
-            .map(|model| (device, model))
-    });
+    let loaded = execution
+        .initialize(|| candle_device(execution.device))
+        .and_then(|device| {
+            variant
+                .load_files(&files, &device, &|| ready.is_closed() || jobs.is_closed())
+                .map(|model| (device, model))
+        });
     let (device, mut model) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {
@@ -49,7 +51,7 @@ pub(super) fn run(
     if ready.send(Ok(())).is_err() {
         return;
     }
-    let mut cache = Cache::default();
+    let mut cache = Cache::new(&execution, &device);
     while let Some(request) = jobs.blocking_recv() {
         #[cfg(feature = "performance-tools")]
         let _owner_context = request.perf.enter();

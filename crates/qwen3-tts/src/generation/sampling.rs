@@ -150,11 +150,7 @@ pub(crate) fn sample_with_id(
     ctx: &mut SamplingContext,
 ) -> Result<(Tensor, u32)> {
     #[cfg(feature = "vulkan")]
-    if logits.device().is_vulkan()
-        && ctx.seeded
-        && config.top_k == 50
-        && config.temperature >= 0.01
-        && std::env::var_os("TALECHIME_DISABLE_FRAME").is_none()
+    if logits.device().is_vulkan() && ctx.seeded && config.top_k == 50 && config.temperature >= 0.01
     {
         let saved = ctx.state;
         let draw = ctx.rand_f32();
@@ -166,9 +162,6 @@ pub(crate) fn sample_with_id(
         )? {
             let id = token.reshape(())?.to_scalar::<u32>()?;
             if id < 3072 {
-                if std::env::var_os("TALECHIME_TRACE_FRAME").is_some() {
-                    eprintln!("sample GPU");
-                }
                 return Ok((token, id));
             }
         }

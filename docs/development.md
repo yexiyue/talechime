@@ -29,7 +29,7 @@ Candle core/nn/transformers/metal-kernels 的 fork 来源统一在根 `[patch.cr
 CUDA、Metal、Vulkan feature 由各模型 manifest 直接启用，Metal 探测保留在 backends 内部；详见
 [来源与发布策略](legal/candle/SOURCE.md)。组合启用模型时须检查 feature 合并后的依赖与测试。
 
-三模型跨平台接续时直接使用仓库锁文件。无需本地 Candle 路径或额外构建开关。
+三模型跨平台接续时直接使用仓库锁文件。Windows 请使用 `spec/portable-vulkan-runtime` 的锁定来源，按[本地校准和验收](knowledge/decisions/candle-vulkan.md#本地校准和验收)分别记录 RTX 与核显。无需本地 Candle 路径或额外构建开关。
 从其他工作区通过路径引用 TaleChime 时，宿主根清单也要同步上述四个补丁及 revision，
 并更新宿主锁文件。更换 Candle 提交时同步检查 `cache_identity::CANDLE_RUNTIME`。
 
@@ -86,7 +86,7 @@ CLI 与 backends 使用同名开关，计算库只提供 `cuda` / `metal` 平台
 | SDK [对白提取](dialogue.md) | `dialogue-isolation` | Bandit v2 Speech CPU，可独立启用，不依赖转写 |
 | Nano 默认实现 | `moss-nano-candle` | 启用原生 Nano 并将它选为 MOSS 默认模型 |
 | MOSS Realtime | `moss-candle` | 启用 `moss`；Realtime 生产入口仅开放 GPU |
-| Vulkan 硬件推理 | `qwen-vulkan`、`voxcpm-vulkan`、`omnivoice-vulkan` | 本地显式选择，VoxCPM2 仅 Q8；[组合测试和驱动检测](knowledge/decisions/candle-vulkan.md) |
+| Vulkan 硬件推理 | `qwen-vulkan`、`voxcpm-vulkan`、`omnivoice-vulkan` | 本地显式选择或已验收的校准 Auto，VoxCPM2 仅 Q8；[组合测试和驱动检测](knowledge/decisions/candle-vulkan.md) |
 | Candle 加速 | `qwen-cuda` / `qwen-metal`、`voxcpm-cuda` / `voxcpm-metal`、`omnivoice-cuda` / `omnivoice-metal`、`cosyvoice3-cuda` / `cosyvoice3-metal`、`moss-candle-cuda` / `moss-candle-metal`、`moss-nano-candle-cuda` / `moss-nano-candle-metal` | 启用对应适配器及计算库加速；按目标平台门控 |
 | IndexTTS 加速 | `indextts-metal`、`indextts-cuda-cudnn` | 启用 IndexTTS 及对应设备；CUDA 使用 cuDNN 卷积，需要原生工具链 |
 | Candle cuDNN 卷积 | `indextts-cuda-cudnn` | indextts 的 cuda 变体：卷积走 cuDNN，绕开 candle unfold 回退对跨步布局的限制（普通 `cuda` 行为不变） |

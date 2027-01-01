@@ -30,9 +30,8 @@ Talechime 拥有语音合成和播放；章节获取、阅读界面、角色识�
 
 推理优化及 GPU feature 保留在模型库内。Metal 设备探测归适配器内部模块。
 Qwen3-TTS、VoxCPM2 Q8 与 OmniVoice 的本地适配器分别控制 Vulkan。协议 v7 使用
-`Device::Vulkan`（JSON `"vulkan"`），只在显式请求时选择。构建能力与实际硬件
-探测分开报告，合成与音色设计共用相同的可用设备。Auto 校准、缓存恢复和设计
-选择跳过 Vulkan，独立 CUDA 引擎的协议不变。[设备与验证说明](knowledge/decisions/candle-vulkan.md)
+`Device::Vulkan`（JSON `"vulkan"`）。编译支持和硬件可用性分别探测。Candle 管理设备能力、内存、执行和不可变算子快照，模型负责精度、历史和终止语义。
+本地 registry 在准备阶段冻结计划和缓存身份。独立校准作业才有权写验收记录。显式 Vulkan 可使用安全默认值，开启校准的 Auto 还需通过与当前首选后端的独立比较。语音设计继续显式选卡，独立 CUDA 引擎的协议不变。[设备与验证说明](knowledge/decisions/candle-vulkan.md)
 不再单独发布平台和 CUDA graph 辅助包。Qwen 的 codes 历史解码与 VoxCPM 的有状态图回放各自封装，
 不将两种状态生命周期合并。共享边界与验证规则见 [TTS 性能优化方法](knowledge/tts-performance.md)。
 

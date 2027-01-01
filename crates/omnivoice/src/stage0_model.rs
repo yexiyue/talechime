@@ -27,9 +27,6 @@ use crate::{
     stage0_qwen3_quantized::{Stage0Qwen3QuantizedBackbone, keep_quantized_matmul},
 };
 
-mod diagnostics;
-use diagnostics::{SyncProbe, dump_final_tokens, sync_probe_canary, sync_probe_enabled};
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct LocalQwen3Config {
     pub hidden_size: usize,
@@ -391,6 +388,17 @@ enum Stage0HeadProjection {
     Quantized(QMatMul),
 }
 
+// For a validated single CFG pair, the conditional row ends with the
+// target and the unconditional row starts with it. Exclude padding on both.
+fn target_hidden_states(hidden: &Tensor, cond_len: usize, target_len: usize) -> Result<Tensor> {
+    let start = cond_len.checked_sub(target_len).ok_or_else(|| {
+        OmniVoiceError::InvalidRequest("target exceeds conditional length".into())
+    })?;
+    let cond = hidden.narrow(0, 0, 1)?.narrow(1, start, target_len)?;
+    let uncond = hidden.narrow(0, 1, 1)?.narrow(1, 0, target_len)?;
+    Ok(Tensor::cat(&[cond, uncond], 0)?)
+}
+
 impl Stage0HeadProjection {
     fn forward(&self, hidden: &Tensor) -> Result<Tensor> {
         match self {
@@ -417,7 +425,6 @@ pub struct Stage0RuntimePlan {
     device: Device,
     runtime_dtype: DType,
     model: OnceLock<std::result::Result<Stage0Model, String>>,
-    sync_canary: OnceLock<Option<(Tensor, Tensor)>>,
     cpu_seed: Mutex<Option<u64>>,
     cancellation: Mutex<Option<CancellationProbe>>,
 }
@@ -451,7 +458,6 @@ impl Stage0RuntimePlan {
             cancellation: Mutex::new(None),
             options,
             model: OnceLock::new(),
-            sync_canary: OnceLock::new(),
         })
     }
 
@@ -661,12 +667,6 @@ impl Stage0RuntimePlan {
         });
         let batch_size = prepared.target_lens.len();
         let debug_enabled = !capture_steps.is_empty();
-        if sync_probe_enabled() {
-            eprintln!(
-                "[stage] name=stage0_lengths target_len={:?} cond_len={:?} codebooks={}",
-                prepared.target_lens, prepared.cond_lens, self.config.num_audio_codebook
-            );
-        }
         if batch_size != 1 && debug_enabled {
             return Err(OmniVoiceError::Unsupported(
                 "stage0 debug capture currently supports one prompt per run".to_string(),
@@ -743,9 +743,7 @@ impl Stage0RuntimePlan {
                 && prepared.input_ids.dims()[..2] == [2, 8]
                 && (8..=512).contains(&prepared.input_ids.dim(2)?)
                 && config.num_step >= 2
-                && !debug_enabled
-                && !sync_probe_enabled()
-                && !std::env::var("OMNIVOICE_STAGE_TIME").is_ok_and(|v| v == "1");
+                && !debug_enabled;
             #[cfg(test)]
             let enabled = enabled
                 && !cuda_graph_probe::active()
@@ -757,12 +755,7 @@ impl Stage0RuntimePlan {
         // Only the generated span is scored. Keep full context through the
         // backbone, then omit the unused prompt and padding from the audio head.
         #[cfg(feature = "vulkan")]
-        let compact = self.device.is_vulkan()
-            && batch_size == 1
-            && !debug_enabled
-            && prepared.target_lens[0] > 0
-            && prepared.cond_lens[0] >= prepared.target_lens[0]
-            && std::env::var_os("TALECHIME_DISABLE_FRAME").is_none();
+        let compact = self.device.is_vulkan() && batch_size == 1 && !debug_enabled;
         #[cfg(not(feature = "vulkan"))]
         let compact = false;
         for step in 0..config.num_step {
@@ -773,25 +766,6 @@ impl Stage0RuntimePlan {
             }
             let forward = {
                 let _span = tracing::info_span!("omnivoice_stage0_forward", step = step).entered();
-                // Diagnostic-only GPU sync probe: without a barrier the span
-                // below measures command submission, not execution.
-                let probe = SyncProbe::new();
-                if probe.enabled
-                    && let Some((lhs, rhs)) = self
-                        .sync_canary
-                        .get_or_init(|| sync_probe_canary(&self.device))
-                {
-                    let canary_started = std::time::Instant::now();
-                    for _ in 0..20 {
-                        let _ = lhs.matmul(rhs)?;
-                    }
-                    self.device.synchronize()?;
-                    eprintln!(
-                        "[stage] name=stage0_canary_gemm ms={:.2}",
-                        canary_started.elapsed().as_secs_f64() * 1000.0
-                    );
-                }
-                let started = probe.begin(&self.device)?;
                 let eager = || -> Result<Tensor> {
                     if compact {
                         let n = prepared.target_lens[0];
@@ -809,12 +783,7 @@ impl Stage0RuntimePlan {
                                 Some(flash_seqlens.as_slice()),
                             )?
                             .final_hidden;
-                        let cond =
-                            hidden
-                                .narrow(0, 0, 1)?
-                                .narrow(1, prepared.cond_lens[0] - n, n)?;
-                        let uncond = hidden.narrow(0, 1, 1)?.narrow(1, 0, n)?;
-                        let targets = Tensor::cat(&[cond, uncond], 0)?;
+                        let targets = target_hidden_states(&hidden, prepared.cond_lens[0], n)?;
                         return Ok(model
                             .audio_heads
                             .forward(&targets)?
@@ -851,7 +820,6 @@ impl Stage0RuntimePlan {
                     any(target_os = "windows", target_os = "linux")
                 )))]
                 let out = eager()?;
-                probe.end(&self.device, started, "stage0_forward_sync")?;
                 #[cfg(all(
                     test,
                     feature = "cuda",
@@ -902,8 +870,6 @@ impl Stage0RuntimePlan {
                 let (c_logits, u_logits) = {
                     let _span =
                         tracing::info_span!("omnivoice_stage0_logits_cast", step = step).entered();
-                    let probe = SyncProbe::new();
-                    let started = probe.begin(&self.device)?;
                     let c_logits = batch_logits
                         .i((
                             batch_index..batch_index + 1,
@@ -920,7 +886,6 @@ impl Stage0RuntimePlan {
                             ..,
                         ))?
                         .to_dtype(DType::F32)?;
-                    probe.end(&self.device, started, "stage0_logits_cast_sync")?;
                     (c_logits, u_logits)
                 };
                 let batch_input_ids_before_update =
@@ -936,18 +901,14 @@ impl Stage0RuntimePlan {
                         batch = batch_index
                     )
                     .entered();
-                    let probe = SyncProbe::new();
-                    let started = probe.begin(&self.device)?;
-                    let out = predict_tokens_with_scoring_from_tensors(
+                    predict_tokens_with_scoring_from_tensors(
                         &c_logits,
                         &u_logits,
                         config.guidance_scale,
                         config.class_temperature,
                         self.config.audio_mask_id as usize,
                         host_rng.as_mut(),
-                    )?;
-                    probe.end(&self.device, started, "stage0_predict_sync")?;
-                    out
+                    )?
                 };
                 let current_tokens_view =
                     tokens.i((batch_index..batch_index + 1, .., 0..target_len))?;
@@ -965,9 +926,7 @@ impl Stage0RuntimePlan {
                         batch = batch_index
                     )
                     .entered();
-                    let probe = SyncProbe::new();
-                    let started = probe.begin(&self.device)?;
-                    let out = apply_step_updates_device(
+                    apply_step_updates_device(
                         &current_tokens_view,
                         &pred_tokens_tensor,
                         &confidence_scores_tensor,
@@ -977,9 +936,7 @@ impl Stage0RuntimePlan {
                         config.position_temperature,
                         host_rng.as_mut(),
                         step_noise.as_ref(),
-                    )?;
-                    probe.end(&self.device, started, "stage0_update_sync")?;
-                    out
+                    )?
                 };
                 {
                     let _span = tracing::info_span!(
@@ -988,8 +945,6 @@ impl Stage0RuntimePlan {
                         batch = batch_index
                     )
                     .entered();
-                    let probe = SyncProbe::new();
-                    let started = probe.begin(&self.device)?;
                     tokens = tokens.slice_assign(
                         &[
                             batch_index..batch_index + 1,
@@ -1014,7 +969,6 @@ impl Stage0RuntimePlan {
                         ],
                         &updated_tokens,
                     )?;
-                    probe.end(&self.device, started, "stage0_writeback_sync")?;
                 }
 
                 if debug_enabled && capture_steps.contains(&step) {
@@ -1040,7 +994,6 @@ impl Stage0RuntimePlan {
         for (batch_index, target_len) in prepared.target_lens.iter().copied().enumerate() {
             final_tokens.push(tokens.i((batch_index, .., 0..target_len))?.contiguous()?);
         }
-        dump_final_tokens(&final_tokens);
 
         let debug_capture = if !debug_enabled {
             None
@@ -1840,14 +1793,7 @@ fn apply_step_updates_device(
     let flat_scores = masked_scores.flatten_all()?;
     let flat_len = flat_scores.elem_count();
     let top_k = update_count.min(flat_len);
-    let probe = SyncProbe::new();
-    let probe_started = probe.begin(current_tokens.device())?;
     let sorted_indices = argsort_descending(&flat_scores.reshape((1, flat_len))?)?;
-    probe.end(
-        current_tokens.device(),
-        probe_started,
-        "stage0_argsort_sync",
-    )?;
     let top_indices = sorted_indices.i((0, 0..top_k))?;
     let flat_predicted = predicted_tokens.flatten_all()?;
     let update_values = flat_predicted

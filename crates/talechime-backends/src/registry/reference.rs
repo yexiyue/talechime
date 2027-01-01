@@ -51,7 +51,7 @@ impl ReferenceEntry {
         path.push(".library");
         PathBuf::from(path)
     }
-    fn digest(&self) -> anyhow::Result<String> {
+    pub(super) fn digest(&self) -> anyhow::Result<String> {
         let paths = match self {
             Self::Directory(path) => vec![path.join("voice.json"), path.join("reference.wav")],
             #[cfg(any(feature = "moss-nano-candle", test))]

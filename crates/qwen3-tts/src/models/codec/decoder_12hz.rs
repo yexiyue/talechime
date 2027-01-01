@@ -4,7 +4,7 @@
 //! Uses the Mimi-based architecture with BigVGAN-style upsampling.
 
 use anyhow::Result;
-use candle_core::{D, DType, IndexOp, Tensor};
+use candle_core::{D, DType, Device, IndexOp, Tensor};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -131,11 +131,58 @@ impl UpsampleStage {
     }
 }
 
+/// Freeze placement before loading speech weights. The native window keeps
+/// the full receptive field on a shared heap. Separate heaps use stage-local
+/// history to avoid moving or recomputing the full window every chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DecodePlan {
+    Native,
+    #[cfg(feature = "vulkan")]
+    Vulkan,
+    #[cfg(feature = "vulkan")]
+    CpuCodec,
+}
+
+impl DecodePlan {
+    pub(crate) fn for_device(device: &Device) -> Self {
+        #[cfg(feature = "vulkan")]
+        if let Device::Vulkan(gpu) = device {
+            return Self::vulkan(gpu.prefers_device_decode(), gpu.host_shared_memory());
+        }
+        #[cfg(not(feature = "vulkan"))]
+        let _ = device;
+        Self::Native
+    }
+
+    #[cfg(feature = "vulkan")]
+    fn vulkan(prefer_device: bool, shared: bool) -> Self {
+        match (prefer_device, shared) {
+            (false, _) => Self::CpuCodec,
+            (true, true) => Self::Native,
+            (true, false) => Self::Vulkan,
+        }
+    }
+
+    pub(crate) fn codec_device(self, backbone: &Device) -> &Device {
+        #[cfg(feature = "vulkan")]
+        if self == Self::CpuCodec {
+            return &Device::Cpu;
+        }
+        backbone
+    }
+
+    #[cfg(feature = "vulkan")]
+    fn per_stage(self) -> bool {
+        matches!(self, Self::Vulkan | Self::CpuCodec)
+    }
+}
+
 /// Full 12Hz decoder
 pub struct Decoder12Hz {
     // Drop graphs before any weights or cached tensors whose addresses they captured.
     #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
     graphs: Mutex<graph::DecoderGraphs>,
+    pub(crate) plan: DecodePlan,
     config: Decoder12HzConfig,
     /// Codebook embeddings for first quantizer [codebook_size, 256]
     first_codebook: Tensor,
@@ -195,12 +242,14 @@ struct TransformerWeights {
     layers: Vec<TransformerLayerWeights>,
 }
 
+const FIRST_CODEBOOK: &str = "decoder.quantizer.rvq_first.vq.layers.0._codebook.embedding_sum";
+
 /// Fetch a weight tensor by key, returning a helpful error if missing.
 fn get_weight(weights: &HashMap<String, Tensor>, key: &str) -> Result<Tensor> {
-    weights
+    let weight = weights
         .get(key)
-        .cloned()
-        .ok_or_else(|| anyhow::anyhow!("Missing weight: {}", key))
+        .ok_or_else(|| anyhow::anyhow!("Missing weight: {}", key))?;
+    Ok(weight.to_dtype(DType::F32)?)
 }
 
 impl Decoder12Hz {
@@ -209,12 +258,38 @@ impl Decoder12Hz {
         weights: &HashMap<String, Tensor>,
         config: Decoder12HzConfig,
     ) -> Result<Self> {
+        let backbone = weights
+            .get(FIRST_CODEBOOK)
+            .ok_or_else(|| anyhow::anyhow!("missing first decoder codebook"))?
+            .device();
+        Self::from_plan(weights, config, backbone, DecodePlan::for_device(backbone))
+    }
+
+    pub(crate) fn from_plan(
+        weights: &HashMap<String, Tensor>,
+        config: Decoder12HzConfig,
+        backbone: &Device,
+        plan: DecodePlan,
+    ) -> Result<Self> {
+        // Preloaded tensors may have been supplied on the backbone device.
+        let device = plan.codec_device(backbone);
+        let placed;
+        let weights = if weights
+            .iter()
+            .any(|(name, t)| name.starts_with("decoder.") && !t.device().same_device(device))
+        {
+            placed = weights
+                .iter()
+                .filter(|(name, _)| name.starts_with("decoder."))
+                .map(|(name, t)| Ok((name.clone(), t.to_device(device)?)))
+                .collect::<candle_core::Result<HashMap<_, _>>>()?;
+            &placed
+        } else {
+            weights
+        };
         // Load codebooks - normalize by cluster_usage as per official implementation
         // embedding = embedding_sum / cluster_usage
-        let first_embedding_sum = get_weight(
-            weights,
-            "decoder.quantizer.rvq_first.vq.layers.0._codebook.embedding_sum",
-        )?;
+        let first_embedding_sum = get_weight(weights, FIRST_CODEBOOK)?;
         let first_cluster_usage = get_weight(
             weights,
             "decoder.quantizer.rvq_first.vq.layers.0._codebook.cluster_usage",
@@ -414,6 +489,7 @@ impl Decoder12Hz {
         )?;
 
         Ok(Self {
+            plan,
             config,
             first_codebook,
             rest_codebooks,
@@ -828,6 +904,19 @@ mod tests {
         assert_eq!(mask[74][3], 0.0);
         assert!(decoder_attention_mask(1, 0, &device).is_err());
         Ok(())
+    }
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    fn decode_preference_fixes_placement_and_history_without_a_driver() {
+        let native = DecodePlan::for_device(&Device::Cpu);
+        assert!(!native.per_stage());
+        assert_eq!(DecodePlan::vulkan(true, true), DecodePlan::Native);
+        let device = DecodePlan::vulkan(true, false);
+        let hybrid = DecodePlan::vulkan(false, false);
+        assert_eq!(device, DecodePlan::Vulkan);
+        assert_eq!(hybrid, DecodePlan::CpuCodec);
+        assert!(device.per_stage() && hybrid.per_stage());
     }
 
     #[test]

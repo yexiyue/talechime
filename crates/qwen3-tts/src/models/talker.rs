@@ -120,7 +120,7 @@ impl Language {
         } else {
             None
         };
-        let prefix = match (self, dialect) {
+        match (self, dialect) {
             (Self::Auto, None) => vec![CODEC_NOTHINK, CODEC_THINK_BOS, CODEC_THINK_EOS],
             (language, dialect) => vec![
                 CODEC_THINK,
@@ -128,14 +128,7 @@ impl Language {
                 dialect.unwrap_or_else(|| language.token_id()),
                 CODEC_THINK_EOS,
             ],
-        };
-        if std::env::var("TALECHIME_TEXT_DIAGNOSTICS").is_ok_and(|value| value == "1") {
-            eprintln!(
-                "TALECHIME_TEXT_DIAGNOSTIC {}",
-                serde_json::json!({"backend":"qwen","phase":"codec_prefix","language":format!("{self:?}"),"speaker":speaker.map(|speaker|format!("{speaker:?}")),"tokens":prefix})
-            );
         }
-        prefix
     }
 }
 

@@ -76,14 +76,7 @@ impl Decoder12Hz {
         let mut hidden = self.transform_incremental(hidden, state)?;
         hidden = self.project_features(&hidden)?;
         #[cfg(feature = "vulkan")]
-        if codes.device().is_vulkan()
-            && (hidden.device().is_cpu()
-                || hidden.device().as_vulkan_device().is_ok_and(|v| {
-                    v.native_kernels_enabled()
-                        && v.device_type() == "discrete"
-                        && v.name().starts_with("NVIDIA")
-                }))
-        {
+        if self.plan.per_stage() {
             let pcm = self.vocode_stages(&hidden, &mut state.stage_inputs)?;
             ensure!(
                 pcm.dim(2)? == count * self.total_upsample(),
@@ -127,7 +120,7 @@ impl Decoder12Hz {
             .contiguous()?)
     }
 
-    // On the NVIDIA Vulkan path, cache decoder inputs at their own
+    // Cache decoder inputs at their own
     // sample rate. Replaying ten whole frames through every upsampler
     // otherwise almost doubles the work for a ten-frame streaming chunk.
     #[cfg(feature = "vulkan")]
@@ -404,6 +397,19 @@ mod tests {
                 let audio =
                     decoder.decode_incremental(&codes.narrow(2, start, count)?, &mut state)?;
                 samples.extend(audio.flatten_all()?.to_vec1::<f32>()?);
+                assert_eq!(state.offset, start + count);
+                #[cfg(feature = "vulkan")]
+                if decoder.plan.per_stage() {
+                    assert!(state.features.is_none());
+                    assert_eq!(
+                        state.stage_inputs.len(),
+                        decoder.upsample_stages.len() + decoder.decoder_blocks.len() + 2
+                    );
+                    assert!(state.stage_inputs.iter().all(Option::is_some));
+                } else {
+                    assert!(state.features.as_ref().unwrap().dim(2)? <= 10);
+                }
+                #[cfg(not(feature = "vulkan"))]
                 assert!(state.features.as_ref().unwrap().dim(2)? <= 10);
                 assert!(state.quantized.as_ref().unwrap().dim(2)? <= 2);
                 assert!(

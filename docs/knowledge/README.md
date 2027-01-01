@@ -1,5 +1,6 @@
 # 项目知识库
 
+[可移植 Vulkan 运行时复测](../records/tts-core/portable-vulkan-macos-2027-01-01.md)区分固定基线、独立校准、输出差异和待验证的 Windows 设备。
 [三模型融合算子和 Vulkan](decisions/candle-vulkan.md)记录设备选择、运行时缓存、固定来源与 2027-01-01 跨平台接续注意事项。
 
 [RTX 5070 Vulkan 正式构建复测](../records/tts-core/rtx5070-vulkan-release-2026-12-31.md)记录本地 Candle 候选的矩阵与卷积分派、三模型性能和音质边界。默认依赖未切换。

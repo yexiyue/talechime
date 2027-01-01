@@ -237,9 +237,9 @@ impl CodePredictor {
         let device = vb.device().clone();
         let dtype = vb.dtype();
 
-        // Vulkan's small, unbatched RMS uses a sequential F32 host fold.
-        // Cache that exact result for the first layer without changing the
-        // unnormalized vector used in the residual and the talker sum.
+        // Freeze the F32 normalization and rounding of the lookup table at load.
+        // Recomputing RMS per token can change sampled codes when reduction
+        // order varies. Residuals and the talker still use the raw embedding.
         #[cfg(feature = "vulkan")]
         let normalized_embeddings =
             if device.is_vulkan() && small_to_mtp_projection.is_none() && !layers.is_empty() {

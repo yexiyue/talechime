@@ -298,6 +298,36 @@ impl Model {
             ),
         })
     }
+    /// Versioned execution component of a reference cache key. The adapter
+    /// also binds the model revision, audio and transcript. None forbids disk reuse.
+    pub fn reference_cache_key(&self) -> Option<String> {
+        Self::reference_key(
+            &self.device,
+            self.codec_dtype,
+            self.dtype,
+            self.backbone_dtype,
+        )
+    }
+
+    fn reference_key(
+        device: &Device,
+        codec: DType,
+        features: DType,
+        backbone: DType,
+    ) -> Option<String> {
+        let execution = match device {
+            Device::Cpu | Device::Metal(_) | Device::Cuda(_) => format!("{:?}", device.location()),
+            #[cfg(feature = "vulkan")]
+            Device::Vulkan(gpu) => format!("vulkan:{:?}:{:?}", gpu.profile_key()?, gpu.plan_id()),
+            #[cfg(not(feature = "vulkan"))]
+            #[allow(unreachable_patterns)] // Another crate may enable Vulkan in Candle.
+            _ => return None,
+        };
+        Some(format!(
+            "voxcpm:reference:v2:{execution}:encoder={codec:?}:features={features:?}:backbone={backbone:?}"
+        ))
+    }
+
     /// Measurements for the latest request when module timing is enabled.
     pub fn timings(&self) -> &Timings {
         &self.timings
@@ -441,12 +471,6 @@ impl Model {
         let max_frames = generation_frame_limit(target_tokens, o.max_frames);
         let mut ids = self.tokenizer.encode_with_cancel(&joined, cancel)?;
         ids.push(101);
-        if std::env::var("TALECHIME_TEXT_DIAGNOSTICS").is_ok_and(|value| value == "1") {
-            eprintln!(
-                "TALECHIME_TEXT_DIAGNOSTIC {}",
-                serde_json::json!({"backend":"voxcpm","phase":"model_tokens","execution_text":joined,"tokens":ids})
-            );
-        }
         let text_embedding = self
             .embedding
             .index_select(&Tensor::from_vec(ids.clone(), ids.len(), &self.device)?, 0)?
@@ -709,6 +733,18 @@ fn quantize_audio_ranges(
 #[cfg(test)]
 mod conditioning_tests {
     use super::*;
+
+    #[test]
+    fn reference_identity_separates_encoder_feature_and_backbone_precision() {
+        let key = |codec, features, backbone| {
+            Model::reference_key(&Device::Cpu, codec, features, backbone).unwrap()
+        };
+        let original = key(DType::F32, DType::F32, DType::F32);
+        assert_eq!(original, key(DType::F32, DType::F32, DType::F32));
+        assert_ne!(original, key(DType::F16, DType::F32, DType::F32));
+        assert_ne!(original, key(DType::F32, DType::F16, DType::F32));
+        assert_ne!(original, key(DType::F32, DType::F32, DType::BF16));
+    }
 
     #[test]
     fn supported_single_reference_inputs_match_official_model() -> Result<()> {

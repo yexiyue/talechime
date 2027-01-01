@@ -94,7 +94,7 @@ cargo run --release -- --backend moss --model nano-candle --tts-device cpu chapt
 | IndexTTS 2.5 / `indextts` | 2.5，实验性 | 固定参考克隆，zh/en/ja/es/ar 五语、读音标注、时长倍率与文本/向量/参考情绪，22.05 kHz 整段输出 | Candle CPU；Metal / CUDA 需显式 feature 和[固定成品资源](docs/indextts.md)；标准包暂未编入 |
 
 当前源码支持按模型显式启用 Vulkan。Qwen3-TTS、VoxCPM2 Q8 和 OmniVoice 分别使用
-`qwen-vulkan`、`voxcpm-vulkan` 和 `omnivoice-vulkan`。可单独选择或组合。需要 Vulkan 加载器及硬件驱动，macOS 可使用 MoltenVK。标准安装包与自动选卡策略保持原状。
+`qwen-vulkan`、`voxcpm-vulkan` 和 `omnivoice-vulkan`。可单独选择或组合。需要 Vulkan 加载器及硬件驱动，macOS 可使用 MoltenVK。标准安装包未变。普通 Auto 跳过 Vulkan。开启校准的 Auto 只读取与当前设备、模型、音色及对照后端匹配的已验收记录。
 
 ```bash
 cargo build --locked --release -p talechime --no-default-features --features cli,qwen-vulkan,voxcpm-vulkan,omnivoice-vulkan
@@ -102,7 +102,7 @@ target/release/talechime models --json
 target/release/talechime --backend qwen --model 0.6b-customvoice --tts-device vulkan chapter.txt
 ```
 
-详见[设备与验证说明](docs/knowledge/decisions/candle-vulkan.md)。依赖这套融合算子的模型、适配器和 facade 当前从源码构建，外部宿主需同步固定四个 Candle 来源。[库发布范围](docs/legal/candle/SOURCE.md)已更新。
+本地权重就绪后可单独运行 `target/release/talechime calibrate-vulkan --backend qwen --model 0.6b-customvoice --voice vivian`。它会独占本进程的 Vulkan 会话，输出 JSON 报告。普通合成不会搜索 Vulkan 算子。详见[设备与验证说明](docs/knowledge/decisions/candle-vulkan.md)。依赖这套融合算子的模型、适配器和 facade 当前从源码构建，外部宿主需同步固定四个 Candle 来源。[库发布范围](docs/legal/candle/SOURCE.md)已更新。
 
 例如在 Apple Silicon 上编译 Qwen Metal，在 NVIDIA 设备上编译 Qwen CUDA：
 

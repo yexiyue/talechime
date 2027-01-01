@@ -202,18 +202,19 @@ impl OmniBackend {
             )));
         }
         let caps = capabilities(&directory).map_err(|e| BackendError::Initialize(e.to_string()))?;
-        let cache_identity = crate::cache_identity::identity(
+        let execution = crate::devices::execution::Execution::capture(device)?;
+        let cache_identity = execution.cache_identity(crate::cache_identity::identity(
             "omnivoice-candle",
             resources::REVISION,
             device,
             &directory,
-        );
+        ));
         let (requests, jobs) = mpsc::channel(1);
         let (ready, loaded) = oneshot::channel();
         let voice_directory = directory.clone();
         let thread = std::thread::Builder::new()
             .name("omnivoice-inference".into())
-            .spawn(move || runtime::run(directory, source, device, jobs, ready))
+            .spawn(move || runtime::run(directory, source, execution, jobs, ready))
             .map_err(|e| BackendError::Initialize(e.to_string()))?;
         // Own the thread before awaiting initialization: cancellation must join it.
         let backend = Self {

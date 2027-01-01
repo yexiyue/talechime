@@ -21,6 +21,12 @@ mod moss;
 mod omnivoice;
 mod preparation;
 mod reference;
+#[cfg(any(
+    feature = "qwen-vulkan",
+    feature = "voxcpm-vulkan",
+    feature = "omnivoice-vulkan"
+))]
+mod vulkan;
 use reference::ReferenceEntry;
 pub use reference::ReferenceVoice;
 #[cfg(feature = "qwen")]

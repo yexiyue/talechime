@@ -1,6 +1,7 @@
 //! Model loading and synthesis orchestration; playback belongs to the caller.
 use crate::models::AnyKVCache;
 use crate::models::code_predictor::{CodePredictorSession, sum_codebook_embeddings};
+use crate::models::codec::decoder_12hz::DecodePlan;
 use crate::models::codec::{Decoder12Hz, Encoder12Hz};
 use crate::models::speaker::SpeakerEncoder;
 use crate::models::talker::codec_tokens;
@@ -106,9 +107,17 @@ impl Qwen3TTS {
             &files.merges,
             Some(&files.tokenizer_config),
         )?;
+        let plan = DecodePlan::for_device(&device);
         let weights = Self::load_weights(&files.weights, &device)?;
-        let speech_weights = Self::load_weights(&files.speech_weights, &device)?;
-        Self::build_from_components(&weights, &speech_weights, tokenizer, Some(&config), &device)
+        let speech_weights = Self::load_speech_weights(&files.speech_weights, &device, plan)?;
+        Self::build_from_components(
+            &weights,
+            &speech_weights,
+            tokenizer,
+            Some(&config),
+            &device,
+            plan,
+        )
     }
     /// Load a model from a HuggingFace model ID or local path.
     ///
@@ -167,27 +176,16 @@ impl Qwen3TTS {
                 model_path.display()
             );
         }
+        let plan = DecodePlan::for_device(&device);
         let weights = Self::load_weights(&model_path, &device)?;
-
-        // Load speech tokenizer for decoder
-        let st_path = Path::new(model_id).join("speech_tokenizer/model.safetensors");
-        let st_weights = if st_path.exists() {
-            Self::load_weights(&st_path, &device)?
-        } else {
-            // Fall back to looking in parent dir
-            let alt_path = Path::new(model_id)
-                .parent()
-                .map(|p| p.join("speech_tokenizer/model.safetensors"));
-            if let Some(p) = alt_path {
-                if p.exists() {
-                    Self::load_weights(&p, &device)?
-                } else {
-                    anyhow::bail!("Speech tokenizer weights not found");
-                }
-            } else {
-                anyhow::bail!("Speech tokenizer weights not found");
-            }
-        };
+        let root = Path::new(model_id);
+        let st_path = [Some(root), root.parent()]
+            .into_iter()
+            .flatten()
+            .map(|dir| dir.join("speech_tokenizer/model.safetensors"))
+            .find(|path| path.is_file())
+            .ok_or_else(|| anyhow::anyhow!("Speech tokenizer weights not found"))?;
+        let st_weights = Self::load_speech_weights(&st_path, &device, plan)?;
 
         Self::build_from_components(
             &weights,
@@ -195,6 +193,7 @@ impl Qwen3TTS {
             text_tokenizer,
             parsed_config.as_ref(),
             &device,
+            plan,
         )
     }
 
@@ -209,7 +208,14 @@ impl Qwen3TTS {
         device: &Device,
     ) -> Result<Self> {
         crate::device::validate_device(device)?;
-        Self::build_from_components(model_weights, decoder_weights, text_tokenizer, None, device)
+        Self::build_from_components(
+            model_weights,
+            decoder_weights,
+            text_tokenizer,
+            None,
+            device,
+            DecodePlan::for_device(device),
+        )
     }
 
     /// Shared builder: assembles all model components from pre-loaded weights.
@@ -222,6 +228,7 @@ impl Qwen3TTS {
         text_tokenizer: tokenizer::TextTokenizer,
         parsed_config: Option<&ParsedModelConfig>,
         device: &Device,
+        plan: DecodePlan,
     ) -> Result<Self> {
         let compute_dtype = compute_dtype_for_device(device);
 
@@ -256,30 +263,7 @@ impl Qwen3TTS {
         let cp_vb = candle_nn::VarBuilder::from_tensors(cp_weights, compute_dtype, device);
         let code_predictor = CodePredictor::new(cp_config, cp_vb)?;
 
-        // Keep the F32 decoder on native Vulkan devices. Unsupported
-        // discrete NVIDIA paths retain the CPU decoder and its local history.
-        #[cfg(feature = "vulkan")]
-        let cpu_weights;
-        #[cfg(feature = "vulkan")]
-        let codec_weights = if device.as_vulkan_device().is_ok_and(|vk| {
-            vk.device_type() == "discrete"
-                && !vk.host_shared_memory()
-                && vk.name().starts_with("NVIDIA")
-                && (!vk.native_kernels_enabled()
-                    || std::env::var_os("QWEN_VULKAN_CPU_CODEC").is_some_and(|v| v == "1"))
-        }) {
-            cpu_weights = decoder_weights
-                .iter()
-                .filter(|(name, _)| name.starts_with("decoder."))
-                .map(|(name, weight)| Ok((name.clone(), weight.to_device(&Device::Cpu)?)))
-                .collect::<candle_core::Result<HashMap<_, _>>>()?;
-            &cpu_weights
-        } else {
-            decoder_weights
-        };
-        #[cfg(not(feature = "vulkan"))]
-        let codec_weights = decoder_weights;
-        let decoder = Decoder12Hz::from_weights(codec_weights, Default::default())?;
+        let decoder = Decoder12Hz::from_plan(decoder_weights, Default::default(), device, plan)?;
 
         // Speaker encoder (always F32, only present in Base models)
         let se_config = parsed_config.and_then(|c| c.speaker_encoder_config.clone());
@@ -888,6 +872,26 @@ impl Qwen3TTS {
         Ok((audio, all_codes))
     }
 
+    /// Versioned execution component of a reference cache key. The adapter
+    /// also binds the model revision, audio and transcript. None forbids disk reuse.
+    pub fn reference_cache_key(&self) -> Option<String> {
+        let device = &self.device;
+        let execution = match device {
+            Device::Cpu | Device::Metal(_) | Device::Cuda(_) => format!("{:?}", device.location()),
+            #[cfg(feature = "vulkan")]
+            Device::Vulkan(gpu) => format!("vulkan:{:?}:{:?}", gpu.profile_key()?, gpu.plan_id()),
+            #[cfg(not(feature = "vulkan"))]
+            #[allow(unreachable_patterns)] // Another crate may enable Vulkan in Candle.
+            _ => return None,
+        };
+        Some(format!(
+            "qwen3-tts:reference:v{}:{execution}:encoder=F32:compute={:?}:codec={:?}",
+            prompt::PROMPT_VERSION,
+            self.compute_dtype,
+            self.decoder.plan
+        ))
+    }
+
     /// Get the device this model is running on
     pub fn device(&self) -> &Device {
         &self.device
@@ -1368,6 +1372,30 @@ impl Qwen3TTS {
         }
     }
 
+    // Keep the reference encoder on the backbone. A CPU codec must not
+    // require a second copy of the decoder in GPU memory.
+    fn load_speech_weights(
+        path: &Path,
+        device: &Device,
+        plan: DecodePlan,
+    ) -> Result<HashMap<String, Tensor>> {
+        use candle_core::safetensors::{Load, SliceSafetensors};
+        let bytes = std::fs::read(path)?;
+        let tensors = SliceSafetensors::new(&bytes)?;
+        tensors
+            .tensors()
+            .into_iter()
+            .map(|(name, view)| {
+                let target = if name.starts_with("decoder.") {
+                    plan.codec_device(device)
+                } else {
+                    device
+                };
+                Ok((name, view.load(target)?))
+            })
+            .collect()
+    }
+
     /// Load weights from safetensors file.
     ///
     /// Tensors are loaded in their native dtype (typically BF16 for Qwen3-TTS).
@@ -1442,6 +1470,28 @@ pub const SAMPLES_PER_FRAME: usize = 1920;
 mod tests {
     use super::*;
     use crate::{Qwen3TTSConfig, auto_device, device_info, parse_device};
+
+    #[cfg(feature = "vulkan")]
+    #[test]
+    #[ignore = "requires Vulkan hardware, no model files"]
+    fn speech_weights_follow_plan_without_moving_the_encoder() -> Result<()> {
+        let device = crate::device::vulkan(0)?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("speech.safetensors");
+        let weights = HashMap::from([
+            ("decoder.sample", Tensor::new(&[3f32], &Device::Cpu)?),
+            ("encoder.sample", Tensor::new(&[4f32], &Device::Cpu)?),
+        ]);
+        candle_core::safetensors::save(&weights, &path)?;
+        for plan in [DecodePlan::Vulkan, DecodePlan::CpuCodec] {
+            let loaded = Qwen3TTS::load_speech_weights(&path, &device, plan)?;
+            assert!(loaded["encoder.sample"].device().same_device(&device));
+            let decoder = &loaded["decoder.sample"];
+            assert_eq!(decoder.device().is_cpu(), plan == DecodePlan::CpuCodec);
+            assert_eq!(decoder.to_vec1::<f32>()?, vec![3.]);
+        }
+        Ok(())
+    }
 
     /// Qualifies CUDA replay against eager inference with the real model.
     ///
