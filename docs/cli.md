@@ -2,6 +2,42 @@
 
 本指南对应当前源码。先用 `talechime --version` / `--help` 核对当前安装支持的入口。
 
+## 安装
+
+发行包提供 Apple Silicon macOS、x86_64 Linux GNU 和 x86_64 Windows MSVC 的 `talechime` 程序：[查看 Releases](https://github.com/yexiyue/talechime/releases)。macOS / Linux 可使用安装脚本或 Homebrew：
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/yexiyue/talechime/releases/latest/download/talechime-installer.sh | sh
+brew install yexiyue/tap/talechime
+```
+
+Windows PowerShell：
+
+```powershell
+irm https://github.com/yexiyue/talechime/releases/latest/download/talechime-installer.ps1 | iex
+```
+
+macOS 标准包要求 macOS 15+；Linux 包基于 Ubuntu 24.04，要求 glibc 2.39+、相应 libstdc++ 和 ALSA 运行库；Windows 需要 Visual C++ Redistributable。标准包在 macOS 编入各模型的 Metal 路径，在 Linux / Windows 使用 CPU；CUDA 需从源码编译相应 feature。实际可选设备以程序报告为准。
+
+## 从源码运行
+
+需要 Rust 1.99+ 和平台链接工具。Linux 还需 ALSA、OpenSSL 开发库及 pkg-config；CUDA 构建需要匹配的 Toolkit。
+
+```sh
+git clone https://github.com/yexiyue/talechime.git
+cd talechime
+cargo run --release -- chapter.txt
+```
+
+默认构建使用 MOSS Nano Candle。按 `Space` 暂停或继续，`s` 停止，`q` 退出。`--restart` 从头朗读；`--backend`、`--model`、`--tts-device` 指定模型和设备：
+
+```sh
+cargo run --release -- --restart chapter.txt
+cargo run --release -- --backend moss --model nano-candle --tts-device cpu chapter.txt
+```
+
+首次朗读会下载并校验所选模型，可能需要数 GB 空间和较长时间。`--help`、协议握手和普通音色目录查询不下载权重。
+
 ## 查询与选择
 
 ```sh

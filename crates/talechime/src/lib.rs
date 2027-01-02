@@ -42,6 +42,7 @@ mod voice_studio;
 #[cfg(feature = "speaker-embedding")]
 pub mod speaker;
 pub use catalog::{ModelInfo, model_catalog};
+pub use talechime_backends::devices::set_host_gpu_probes;
 /// Host-facing download configuration and registry access for model resources.
 pub use talechime_backends::downloads::{
     DownloadConfig, DownloadFailure, DownloadOptions, DownloadTransport, Downloads,

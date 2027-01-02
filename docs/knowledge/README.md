@@ -1,5 +1,7 @@
 # 项目知识库
 
+2027-01-02，宿主在子进程检查 GPU 时，先通过 [set_host_gpu_probes](../../crates/talechime-backends/src/devices.rs) 禁止进程内探测，通过后再开放对应设备。单纯过滤目录结果过晚，模型加载也会枚举驱动。见[回归测试](../../crates/talechime-backends/tests/host_probes.rs)。
+
 [VoxCPM2 Vulkan 首次参考编码](../records/tts-core/voxcpm-vulkan-reference-2027-01-01.md)记录单次卷积超过批预算时的因果分块、缓存一致性与验证边界。后续[参考编码合批](../records/tts-core/voxcpm-vulkan-batching-2027-01-01.md)补充双卡验证与首段延迟。
 
 [统一 GPU 分支与 Windows HIP 构建](../records/tts-core/gpu-inference-windows-2027-01-01.md)记录分支来源、SDK 布局、设备拒绝和待验项。

@@ -144,6 +144,7 @@ pub fn compiled_devices() -> Vec<Device> {
 pub fn available_devices() -> Vec<Device> {
     compiled_devices()
         .into_iter()
+        .filter(crate::devices::probe_allowed)
         .filter(|device| {
             (*device != Device::Metal || crate::devices::metal::metal_is_available())
                 && runtime::device(*device).is_ok()

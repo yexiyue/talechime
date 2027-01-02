@@ -92,6 +92,7 @@ pub fn compiled_devices() -> Vec<Device> {
 pub fn available_devices() -> Vec<Device> {
     compiled_devices()
         .into_iter()
+        .filter(crate::devices::probe_allowed)
         .filter(|device| match device {
             Device::Cpu => true,
             Device::Cuda | Device::Vulkan | Device::Rocm => runtime::candle_device(*device).is_ok(),

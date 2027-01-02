@@ -2,6 +2,9 @@
 /// Probe before constructing Candle's device: 0.11 indexes an empty Metal
 /// device list on GPU-less macOS hosts.
 pub(crate) fn metal_is_available() -> bool {
+    if !super::METAL_ALLOWED.load(super::Ordering::Relaxed) {
+        return false;
+    }
     #[cfg(all(
         target_os = "macos",
         any(
