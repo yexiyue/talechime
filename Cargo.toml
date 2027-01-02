@@ -116,10 +116,10 @@ tempfile = "3.27.0"
 
 # Keep the Metal kernels and inference types on one revision. See docs/legal/candle/SOURCE.md.
 [patch.crates-io]
-candle-core = { git = "https://github.com/yexiyue/candle", rev = "055335dcab5e1d909359899a096413211a39f45e", package = "candle-core" }
-candle-nn = { git = "https://github.com/yexiyue/candle", rev = "055335dcab5e1d909359899a096413211a39f45e", package = "candle-nn" }
-candle-transformers = { git = "https://github.com/yexiyue/candle", rev = "055335dcab5e1d909359899a096413211a39f45e", package = "candle-transformers" }
-candle-metal-kernels = { git = "https://github.com/yexiyue/candle", rev = "055335dcab5e1d909359899a096413211a39f45e", package = "candle-metal-kernels" }
+candle-core = { git = "https://github.com/yexiyue/candle", rev = "4c273d3c8608ae343cff87d158601b4239b73561", package = "candle-core" }
+candle-nn = { git = "https://github.com/yexiyue/candle", rev = "4c273d3c8608ae343cff87d158601b4239b73561", package = "candle-nn" }
+candle-transformers = { git = "https://github.com/yexiyue/candle", rev = "4c273d3c8608ae343cff87d158601b4239b73561", package = "candle-transformers" }
+candle-metal-kernels = { git = "https://github.com/yexiyue/candle", rev = "4c273d3c8608ae343cff87d158601b4239b73561", package = "candle-metal-kernels" }
 
 
 [profile.release]

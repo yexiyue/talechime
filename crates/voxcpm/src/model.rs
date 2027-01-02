@@ -598,50 +598,17 @@ impl Model {
                 }
                 #[cfg(feature = "rocm")]
                 if graph {
-                    let inputs = [&mu, &prefix, &initial];
-                    let key = (o.steps, o.cfg.to_bits(), mu.dtype());
-                    if let Some(g) = &mut self.hip_cfm
-                        && g.key == key
-                    {
-                        let [patch, current] = g.replay.launch(&inputs)?;
-                        encoded = Some(current);
-                        return Ok(patch);
-                    }
-                    self.hip_cfm = None;
-                    let result = self
-                        .acoustic
-                        .sample(&mu, &prefix, &initial, o.steps, o.cfg, cancel)?;
-                    if cancel() {
-                        candle_core::bail!("generation cancelled");
-                    }
-                    let schedule = self.acoustic.schedule_tensors();
-                    // SAFETY: the graph is dropped before model weights and owns the
-                    // schedule. No user callbacks, RNG or host reads during capture.
-                    let replay = unsafe {
-                        candle_core::rocm_backend::RocmReplay::record(&inputs, |x| {
-                            self.acoustic
-                                .sample(&x[0], &x[1], &x[2], o.steps, o.cfg, &|| false)
-                                .and_then(|p| {
-                                    let current =
-                                        self.acoustic.encode(&p.transpose(1, 2)?, &|| false)?;
-                                    Ok([p, current])
-                                })
-                        })
-                    };
-                    match replay {
-                        Ok(replay) => {
-                            self.hip_cfm = Some(HipCfm {
-                                replay,
-                                _schedule: schedule,
-                                key,
-                            })
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "HIP CFM capture failed, keeping eager output");
-                            graph = false;
-                        }
-                    }
-                    return Ok(result);
+                    let (patch, current) = HipCfm::sample(
+                        &mut self.hip_cfm,
+                        &mut self.acoustic,
+                        [&mu, &prefix, &initial],
+                        o,
+                        cancel,
+                    )?;
+                    // After a failed capture, stay eager for this request.
+                    graph = self.hip_cfm.is_some();
+                    encoded = current;
+                    return Ok(patch);
                 }
                 self.acoustic
                     .sample(&mu, &prefix, &initial, o.steps, o.cfg, cancel)

@@ -1,6 +1,6 @@
 # Windows Radeon 独显的 ROCm 实验构建
 
-2027-01-02 更新。适用于两个仓库的 `feat/gpu-inference` 分支。2027-01-02 同卡对照的旧版基线为 TaleChime `fc84f0e5` 和 Candle `1043dff9`。TaleChime 根补丁和锁文件统一使用 [Candle 055335dc](https://github.com/yexiyue/candle/blob/055335dcab5e1d909359899a096413211a39f45e/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
+2027-01-02 更新。适用于两个仓库的 `feat/gpu-inference` 分支。2027-01-02 同卡对照的旧版基线为 TaleChime `fc84f0e5` 和 Candle `1043dff9`。TaleChime 根补丁和锁文件统一使用 [Candle 4c273d3c](https://github.com/yexiyue/candle/blob/4c273d3c8608ae343cff87d158601b4239b73561/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
 
 ## 构建与排错
 
@@ -89,3 +89,11 @@ Windows 上复用只适用于同一设备的有序流和精确尺寸。每块至
 [RX 9060 XT 与 M4 Pro 复测](../../records/tts-core/radeon-residual-2027-01-02.md)。Qwen 原路径先按输入精度相加，再由 RMSNorm 依宽度选择线程块，使用除法。直接换用固定 256 线程、乘倒数的融合会改变后续采样。使用 Candle 的 `residual_rms_norm`，注意把返回顺序从「和、归一化」转为调用方的「归一化、和」。布局不合适时保留独立路径。VoxCPM2 原先的 `residual_norm` 保持计算顺序。
 
 Qwen 仍按会话持有 HIP Graph。试验中跨请求保留图减少了主机调用，短句两轮耗时均增加。固定帧测试能验证状态隔离，不能证明长时间回放的吞吐量。预填充改用无显式掩码的融合注意力也改变了波形，未采用。
+
+## 主分支审查补充
+
+2027-01-02，Candle `4c273d3c`。HIP 录制先检查全部输入再分配，回放先检查全部形状、类型和设备再修改固定缓冲。VoxCPM2 的 CFM 录图和时间表所有权集中到模型的 `hip_graph` 模块。声学或解码回放失败时丢弃当前图，终止该请求，不在同一帧重算。下一请求没有可用图时从预热开始。
+
+本次只验证代码整理后的正确性，性能仍引用[上一轮矩阵](../../records/tts-core/radeon-residual-2027-01-02.md)。未向驱动注入提交失败，错误分支的验证限于代码审查、输入拒绝和录制失败恢复。
+
+RX 9060 XT 上 9 项 ROCm 设备测试通过。固定参考 VoxCPM2 长短句和 Qwen3-TTS 短句各 9 轮，两模型取消后各 2 轮完整生成，共 31 份 WAV 与整理前同后端逐字节一致。Windows 的 ROCm、Vulkan 及两者联合构建已通过。未重测 OmniVoice 真模型和 CUDA。

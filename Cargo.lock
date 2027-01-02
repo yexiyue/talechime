@@ -520,7 +520,7 @@ dependencies = [
 [[package]]
 name = "candle-core"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "accelerate-src",
  "ash",
@@ -557,7 +557,7 @@ dependencies = [
 [[package]]
 name = "candle-kernels"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "cudaforge",
 ]
@@ -565,7 +565,7 @@ dependencies = [
 [[package]]
 name = "candle-metal-kernels"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "block2",
  "half",
@@ -580,7 +580,7 @@ dependencies = [
 [[package]]
 name = "candle-nn"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "accelerate-src",
  "candle-core",
@@ -598,7 +598,7 @@ dependencies = [
 [[package]]
 name = "candle-rocm-kernels"
 version = "0.1.0"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "hip-sys",
 ]
@@ -606,7 +606,7 @@ dependencies = [
 [[package]]
 name = "candle-transformers"
 version = "0.11.1"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "accelerate-src",
  "byteorder",
@@ -2177,7 +2177,7 @@ checksum = "5a9dfcf92104a9752d8dbac1879032a51873d7cebcf7e4cb2bdd0513e069440f"
 [[package]]
 name = "hip-runtime"
 version = "0.2.0"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "hip-sys",
 ]
@@ -2185,7 +2185,7 @@ dependencies = [
 [[package]]
 name = "hip-sys"
 version = "0.2.0"
-source = "git+https://github.com/yexiyue/candle?rev=055335dcab5e1d909359899a096413211a39f45e#055335dcab5e1d909359899a096413211a39f45e"
+source = "git+https://github.com/yexiyue/candle?rev=4c273d3c8608ae343cff87d158601b4239b73561#4c273d3c8608ae343cff87d158601b4239b73561"
 dependencies = [
  "libloading 0.8.9",
 ]
