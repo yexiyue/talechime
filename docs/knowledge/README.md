@@ -5,7 +5,7 @@
 [统一 GPU 分支与 Windows HIP 构建](../records/tts-core/gpu-inference-windows-2027-01-01.md)记录分支来源、SDK 布局、设备拒绝和待验项。
 [Windows 可移植 Vulkan 验收](../records/tts-core/portable-vulkan-windows-2027-01-01.md)保留 RTX 性能、AMD 超时及 OmniVoice 注意力修复证据。
 
-[Windows Radeon 独显与 ROCm](decisions/candle-rocm.md)记录独立构建、设备选择、回滚及三模型真机验收边界。另见 [RX 9060 XT 设备实测与精度修复](../records/tts-core/radeon-gfx1200-2027-01-01.md)和[三模型同卡基准、复用与回退定位](../records/tts-core/radeon-gfx1200-abba-2027-01-02.md)。最新 Radeon 结果与录图地址复用问题见[HIP Graph 回放验收](../records/tts-core/radeon-hip-graph-2027-01-02.md)。
+[Windows Radeon 独显与 ROCm](decisions/candle-rocm.md)记录独立构建、设备选择、回滚及三模型真机验收边界。另见 [RX 9060 XT 设备实测与精度修复](../records/tts-core/radeon-gfx1200-2027-01-01.md)和[三模型同卡基准、复用与回退定位](../records/tts-core/radeon-gfx1200-abba-2027-01-02.md)。录图地址复用问题见[HIP Graph 回放验收](../records/tts-core/radeon-hip-graph-2027-01-02.md)。最新 [Radeon 残差融合与 Metal 对照](../records/tts-core/radeon-residual-2027-01-02.md)记录规约顺序、回放生命周期和音频回归。
 
 [可移植 Vulkan 运行时复测](../records/tts-core/portable-vulkan-macos-2027-01-01.md)区分固定基线、独立校准、输出差异和待验证的 Windows 设备。
 [三模型融合算子和 Vulkan](decisions/candle-vulkan.md)记录设备选择、运行时缓存、固定来源与 2027-01-01 跨平台接续注意事项。

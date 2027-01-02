@@ -16,6 +16,15 @@ impl ResidualRmsNorm {
         Ok(self.inner.forward(x)?)
     }
     pub fn forward_residual(&self, x: &Tensor, residual: &Tensor) -> Result<(Tensor, Tensor)> {
+        #[cfg(feature = "rocm")]
+        if let Some((sum, normalized)) = candle_core::rocm_backend::fused::residual_rms_norm(
+            x,
+            residual,
+            self.inner.weight(),
+            self.inner.eps() as f32,
+        )? {
+            return Ok((normalized, sum));
+        }
         let sum = (x + residual)?;
         Ok((self.inner.forward(&sum)?, sum))
     }

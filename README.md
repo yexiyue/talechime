@@ -93,7 +93,7 @@ cargo run --release -- --backend moss --model nano-candle --tts-device cpu chapt
 | CosyVoice3 / `cosyvoice3` | 0.5B，实验性 | 导入参考音色克隆，支持风格指令，24 kHz 原生流式输出 | Candle + ORT CPU 前端；可启用 Metal / CUDA；工作区可显式[准备固定成品](docs/cosyvoice3.md)；CPU/Metal 真实短句通过，旧数值门禁差异仍记录 |
 | IndexTTS 2.5 / `indextts` | 2.5，实验性 | 固定参考克隆，zh/en/ja/es/ar 五语、读音标注、时长倍率与文本/向量/参考情绪，22.05 kHz 整段输出 | Candle CPU；Metal / CUDA 需显式 feature 和[固定成品资源](docs/indextts.md)；标准包暂未编入 |
 
-Windows Radeon 独显的 ROCm 实验构建提供 `qwen-rocm`、`voxcpm-rocm` 和 `omnivoice-rocm`，通过 `--tts-device rocm` 显式选择。Auto 和标准安装包保持原样。已在 Windows RX 9060 XT（gfx1200）通过 HIP、rocBLAS 探针和 9 项 ROCm 设备测试。Qwen3-TTS、VoxCPM2 与 OmniVoice 均已完成[三平台长短句同卡对照与临时缓冲复用验证](docs/records/tts-core/radeon-gfx1200-abba-2027-01-02.md)。后续[HIP Graph、Q8_0 和分组注意力实测](docs/records/tts-core/radeon-hip-graph-2027-01-02.md)记录了固定参考下的逐轮回归与剩余瓶颈。音质仍待人工盲听。见[构建与验证指南](docs/knowledge/decisions/candle-rocm.md)。
+Windows Radeon 独显的 ROCm 实验构建提供 `qwen-rocm`、`voxcpm-rocm` 和 `omnivoice-rocm`，通过 `--tts-device rocm` 显式选择。Auto 和标准安装包保持原样。已在 Windows RX 9060 XT（gfx1200）通过 HIP、rocBLAS 探针和 9 项 ROCm 设备测试。Qwen3-TTS、VoxCPM2 与 OmniVoice 均已完成[三平台长短句同卡对照与临时缓冲复用验证](docs/records/tts-core/radeon-gfx1200-abba-2027-01-02.md)。后续[HIP Graph、Q8_0 和分组注意力实测](docs/records/tts-core/radeon-hip-graph-2027-01-02.md)记录了固定参考下的逐轮回归与剩余瓶颈。另见[保留 RMSNorm 舍入的融合与 M4 Pro 复测](docs/records/tts-core/radeon-residual-2027-01-02.md)。音质仍待人工盲听。见[构建与验证指南](docs/knowledge/decisions/candle-rocm.md)。
 
 当前源码支持按模型显式启用 Vulkan。Qwen3-TTS、VoxCPM2 Q8 和 OmniVoice 分别使用
 `qwen-vulkan`、`voxcpm-vulkan` 和 `omnivoice-vulkan`。可单独选择或组合。需要 Vulkan 加载器及硬件驱动，macOS 可使用 MoltenVK。标准安装包未变。普通 Auto 跳过 Vulkan。开启校准的 Auto 只读取与当前设备、模型、音色及对照后端匹配的已验收记录。
