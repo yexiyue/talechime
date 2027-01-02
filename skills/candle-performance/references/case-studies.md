@@ -85,3 +85,11 @@ skill 的操作规则自包含；这里的仓库相对链接在移出 Talechime 
 为 upstream 0.11.0 `31f35b147389700ed2a178ee66a91c3cc25cc80d`，fork
 `bafb03db81c3eae48e63ff28d6b30f5a6576ba38` 仅增加 FORK.md，没有功能性补丁；
 查当前依赖不要仅复制这个历史 revision。
+
+## Radeon 2027-01-02
+
+Windows RX 9060 XT、gfx1200、ROCm Core 10.2.0。以下结果限定于对应提交和输入。
+
+- [原生与 Vulkan 配对](../../../docs/records/tts-core/radeon-gfx1200-abba-2027-01-02.md)中把注意力键长上限从 256 扩到 512 后，传输减少，但约 3.54 秒处出现波形差异，未采用。另见[本地校准与验收流程](../../../docs/knowledge/decisions/candle-vulkan.md)。
+- [HIP Graph 与 Q8_0](../../../docs/records/tts-core/radeon-hip-graph-2027-01-02.md)记录了 Vox 解码器捕获期间的临时张量生命周期问题。OmniVoice 多查询跨步读取比预先整理 K/V 更慢，不能从单 token 解码推断预填充布局。
+- [残差融合与 M4 Pro 复测](../../../docs/records/tts-core/radeon-residual-2027-01-02.md)中，Qwen 跨请求保留图两轮均变慢。独立规约顺序的融合通过三种精度、六种宽度测试。长句少 4070 次 HIP 调用，相邻进程合成耗时只相差约 0.8%，不足以证明稳定的整链提速。
