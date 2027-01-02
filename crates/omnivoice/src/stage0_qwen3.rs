@@ -319,7 +319,16 @@ impl Stage0Qwen3Attention {
         let scale = 1.0f64 / (self.head_dim as f64).sqrt();
         // CUDA SDPA and the longer-sequence grouped matmuls both need
         // head-major inputs after sequence-first RoPE.
-        let (q, k, v) = if q.device().is_cuda() {
+        let head_major = q.device().is_cuda();
+        // Multiple queries traverse the same sequence-first K/V repeatedly.
+        // Pack once for this full attention pass. Single-token decode can
+        // consume a preallocated head-major prefix without a copy.
+        #[cfg(feature = "rocm")]
+        let head_major = head_major
+            || (q.device().is_rocm()
+                && q.dim(2)? > 1
+                && (k.stride()[2] != k.dim(3)? || v.stride()[2] != v.dim(3)?));
+        let (q, k, v) = if head_major {
             (q.contiguous()?, k.contiguous()?, v.contiguous()?)
         } else {
             (q, k, v)

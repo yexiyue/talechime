@@ -7,6 +7,8 @@ mod attention;
 mod codec;
 #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
 mod cuda_graph;
+#[cfg(feature = "rocm")]
+mod hip_graph;
 mod model;
 mod timing;
 mod transformer;

@@ -320,13 +320,17 @@ impl CodePredictor {
         // Code predictor: 2 prefill + 15 decode = 17 max tokens
         const CP_MAX_SEQ: usize = 17;
         #[cfg(feature = "vulkan")]
-        let preallocate_vk = self.device.is_vulkan() && self.config.num_code_groups <= CP_MAX_SEQ;
+        let preallocate_prefix =
+            self.device.is_vulkan() && self.config.num_code_groups <= CP_MAX_SEQ;
         #[cfg(not(feature = "vulkan"))]
-        let preallocate_vk = false;
+        let preallocate_prefix = false;
+        #[cfg(feature = "rocm")]
+        let preallocate_prefix = preallocate_prefix
+            || (self.device.is_rocm() && self.config.num_code_groups <= CP_MAX_SEQ);
 
         (0..self.config.num_hidden_layers)
             .map(|_| {
-                if self.device.is_cuda() || self.device.is_metal() || preallocate_vk {
+                if self.device.is_cuda() || self.device.is_metal() || preallocate_prefix {
                     PreAllocKVCache::new(
                         1, // batch
                         self.config.num_key_value_heads,

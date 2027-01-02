@@ -33,7 +33,10 @@ pub(crate) struct Acoustic {
     schedule: Option<Schedule>,
 }
 impl Acoustic {
-    #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+    #[cfg(any(
+        feature = "rocm",
+        all(feature = "cuda", any(target_os = "windows", target_os = "linux"))
+    ))]
     pub(crate) fn schedule_tensors(&self) -> Vec<Tensor> {
         self.schedule
             .as_ref()

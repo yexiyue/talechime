@@ -6,7 +6,7 @@ use candle_core::Tensor;
 
 /// Decodes the acoustic codes of every frame for exactly one generation.
 ///
-/// Owns the code predictor KV caches and the optional CUDA frame graph.
+/// Owns the code predictor KV caches and the optional GPU frame graph.
 /// Full synthesis creates one per call and streaming keeps one per stream, so
 /// caches and captured device addresses are never shared between requests.
 /// The predictor and its weights must outlive the session.
@@ -16,6 +16,10 @@ pub struct CodePredictorSession<'a> {
     // whose addresses it captured are released.
     #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
     graph: Option<super::graph::AcousticGraph>,
+    #[cfg(feature = "rocm")]
+    hip: Option<candle_core::rocm_backend::RocmReplay<2>>,
+    #[cfg(feature = "rocm")]
+    capture: bool,
     caches: Vec<AnyKVCache>,
 }
 
@@ -25,6 +29,11 @@ impl<'a> CodePredictorSession<'a> {
             predictor,
             #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
             graph: super::graph::AcousticGraph::new(&predictor.device),
+            #[cfg(feature = "rocm")]
+            hip: None,
+            #[cfg(feature = "rocm")]
+            capture: predictor.device.is_rocm()
+                && std::env::var("TALECHIME_HIP_GRAPH").as_deref() != Ok("0"),
             caches: predictor.new_kv_caches(),
         }
     }
@@ -42,6 +51,10 @@ impl<'a> CodePredictorSession<'a> {
         {
             return Ok(codes);
         }
+        #[cfg(feature = "rocm")]
+        if self.capture {
+            return Ok(self.generate_with_sum(talker_hidden, semantic_embed)?.0);
+        }
         self.predictor
             .generate_acoustic_codes(talker_hidden, semantic_embed, &mut self.caches)
     }
@@ -53,7 +66,32 @@ impl<'a> CodePredictorSession<'a> {
         talker_hidden: &Tensor,
         semantic_embed: &Tensor,
     ) -> Result<(Tensor, Tensor)> {
-        // The CUDA graph captures only codes, not the intermediate embeddings.
+        #[cfg(feature = "rocm")]
+        if self.capture {
+            let inputs = [talker_hidden, semantic_embed];
+            if let Some(g) = self.hip.as_mut() {
+                let [codes, sum] = g.launch(&inputs)?;
+                return Ok((codes, sum));
+            }
+            let result = self.eager_with_sum(talker_hidden, semantic_embed)?;
+            // SAFETY: predictor, masks and KV buffers outlive this session's graph.
+            // Each frame rewrites all KV positions it reads. Both outputs are copied.
+            let replay = unsafe {
+                candle_core::rocm_backend::RocmReplay::record(&inputs, |x| {
+                    self.eager_with_sum(&x[0], &x[1])
+                        .map(|(codes, sum)| [codes, sum])
+                        .map_err(|e| candle_core::Error::Msg(e.to_string()))
+                })
+            };
+            match replay {
+                Ok(g) => self.hip = Some(g),
+                Err(error) => {
+                    tracing::warn!(%error, "HIP acoustic capture failed, keeping eager output");
+                    self.capture = false;
+                }
+            }
+            return Ok(result);
+        }
         if self.predictor.device.is_cuda() {
             let codes = self.generate(talker_hidden, semantic_embed)?;
             let sum = self
@@ -61,6 +99,14 @@ impl<'a> CodePredictorSession<'a> {
                 .get_codec_embeddings_sum_from_tensor(semantic_embed, &codes)?;
             return Ok((codes, sum));
         }
+        self.eager_with_sum(talker_hidden, semantic_embed)
+    }
+
+    fn eager_with_sum(
+        &mut self,
+        talker_hidden: &Tensor,
+        semantic_embed: &Tensor,
+    ) -> Result<(Tensor, Tensor)> {
         let mut embeddings = Vec::with_capacity(self.predictor.config.num_code_groups);
         embeddings.push(semantic_embed.clone());
         let codes = self.predictor.generate_inner(
@@ -74,6 +120,10 @@ impl<'a> CodePredictorSession<'a> {
 
     #[cfg(test)]
     pub fn replaying(&self) -> bool {
+        #[cfg(feature = "rocm")]
+        if self.hip.is_some() {
+            return true;
+        }
         #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
         {
             self.graph
@@ -159,6 +209,22 @@ mod tests {
     #[test]
     fn consecutive_frames_match_fresh_caches() -> Result<()> {
         check_frame_isolation(&Device::Cpu)
+    }
+
+    #[cfg(feature = "rocm")]
+    #[test]
+    #[ignore = "requires ROCm hardware, no model files"]
+    fn rocm_graph_frames_match_fresh_caches() -> Result<()> {
+        let ordinal = std::env::var("TALECHIME_ROCM_DEVICE")
+            .unwrap_or_else(|_| "0".into())
+            .parse()?;
+        let device = Device::new_rocm(ordinal)?;
+        let start = candle_core::rocm_backend::counters();
+        check_frame_isolation(&device)?;
+        let end = candle_core::rocm_backend::counters();
+        assert!(end.graph_launch > start.graph_launch);
+        assert_eq!(start.free_failures, end.free_failures);
+        Ok(())
     }
 
     #[cfg(feature = "vulkan")]

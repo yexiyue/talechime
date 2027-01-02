@@ -234,7 +234,10 @@ impl Codec {
             last: Conv::load(w, "audio_vae.decoder.model.9", 1, 1, 1, 6)?,
         })
     }
-    #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+    #[cfg(any(
+        feature = "rocm",
+        all(feature = "cuda", any(target_os = "windows", target_os = "linux"))
+    ))]
     fn decoder_state_slots(&mut self) -> Vec<&mut Option<Tensor>> {
         let mut slots = vec![
             &mut self.dec_first.history,
@@ -252,7 +255,10 @@ impl Codec {
     }
 
     /// Decoder-only snapshot; clones retain storage, not independent values.
-    #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+    #[cfg(any(
+        feature = "rocm",
+        all(feature = "cuda", any(target_os = "windows", target_os = "linux"))
+    ))]
     pub(crate) fn decoder_state(&mut self) -> Vec<Option<Tensor>> {
         self.decoder_state_slots()
             .into_iter()
@@ -261,7 +267,10 @@ impl Codec {
     }
 
     /// Snapshot and restore share one traversal; validate before any mutation.
-    #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+    #[cfg(any(
+        feature = "rocm",
+        all(feature = "cuda", any(target_os = "windows", target_os = "linux"))
+    ))]
     pub(crate) fn restore_decoder_state(&mut self, state: &[Option<Tensor>]) -> Result<()> {
         let slots = self.decoder_state_slots();
         if state.len() != slots.len() {

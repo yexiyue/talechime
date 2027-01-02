@@ -59,6 +59,9 @@ pub struct Reference {
     pub features: Tensor,
     pub transcript: Option<String>,
 }
+#[cfg(feature = "rocm")]
+use crate::hip_graph::{Decoder, HipCfm};
+
 /// All weights use one Candle device. No runtime subprocess or native TTS engine.
 pub struct Model {
     pub tokenizer: Tokenizer,
@@ -67,6 +70,10 @@ pub struct Model {
     graphs: Option<CfmGraphs>,
     #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
     decoder_graph: Option<crate::cuda_graph::decoder::DecoderGraph>,
+    #[cfg(feature = "rocm")]
+    hip_cfm: Option<HipCfm>,
+    #[cfg(feature = "rocm")]
+    hip_decoder: Option<Decoder>,
     embedding: Tensor,
     base: Transformer,
     residual: Transformer,
@@ -186,6 +193,10 @@ impl Model {
             timings: Timings::default(),
             #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
             graphs: CfmGraphs::new(device),
+            #[cfg(feature = "rocm")]
+            hip_cfm: None,
+            #[cfg(feature = "rocm")]
+            hip_decoder: None,
             #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
             decoder_graph: crate::cuda_graph::decoder::DecoderGraph::for_device(device, true),
         })
@@ -292,6 +303,10 @@ impl Model {
             timings: Timings::default(),
             #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
             graphs: CfmGraphs::new(device),
+            #[cfg(feature = "rocm")]
+            hip_cfm: None,
+            #[cfg(feature = "rocm")]
+            hip_decoder: None,
             #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
             decoder_graph: crate::cuda_graph::decoder::DecoderGraph::for_device(
                 device,
@@ -538,6 +553,12 @@ impl Model {
         if let Some(graph) = &mut self.decoder_graph {
             graph.reset();
         }
+        #[cfg(feature = "rocm")]
+        let mut graph = self.device.is_rocm()
+            && !o.measure_modules
+            && std::env::var("TALECHIME_HIP_GRAPH").as_deref() != Ok("0");
+        #[cfg(feature = "rocm")]
+        let replay_decoder = graph && std::env::var("TALECHIME_HIP_DECODER").as_deref() != Ok("0");
         let mut noise = Noise(o.seed);
         for i in 0..max_frames {
             if cancel() {
@@ -556,6 +577,8 @@ impl Model {
             let initial = Tensor::from_vec(values, (1, 64, 4), &self.device)?;
             #[cfg(all(test, feature = "codec-experiment", target_os = "macos"))]
             accelerate_experiment::trace_cfm_step(i, &mu, &prefix, &initial)?;
+            #[cfg(feature = "rocm")]
+            let mut encoded = None;
             let (patch, elapsed) = measure(o.measure_modules, &self.device, || {
                 // Module timing synchronizes inside the measured region, which
                 // a captured graph cannot contain, so profiling stays eager.
@@ -572,6 +595,53 @@ impl Model {
                         o.cfg,
                         cancel,
                     );
+                }
+                #[cfg(feature = "rocm")]
+                if graph {
+                    let inputs = [&mu, &prefix, &initial];
+                    let key = (o.steps, o.cfg.to_bits(), mu.dtype());
+                    if let Some(g) = &mut self.hip_cfm
+                        && g.key == key
+                    {
+                        let [patch, current] = g.replay.launch(&inputs)?;
+                        encoded = Some(current);
+                        return Ok(patch);
+                    }
+                    self.hip_cfm = None;
+                    let result = self
+                        .acoustic
+                        .sample(&mu, &prefix, &initial, o.steps, o.cfg, cancel)?;
+                    if cancel() {
+                        candle_core::bail!("generation cancelled");
+                    }
+                    let schedule = self.acoustic.schedule_tensors();
+                    // SAFETY: the graph is dropped before model weights and owns the
+                    // schedule. No user callbacks, RNG or host reads during capture.
+                    let replay = unsafe {
+                        candle_core::rocm_backend::RocmReplay::record(&inputs, |x| {
+                            self.acoustic
+                                .sample(&x[0], &x[1], &x[2], o.steps, o.cfg, &|| false)
+                                .and_then(|p| {
+                                    let current =
+                                        self.acoustic.encode(&p.transpose(1, 2)?, &|| false)?;
+                                    Ok([p, current])
+                                })
+                        })
+                    };
+                    match replay {
+                        Ok(replay) => {
+                            self.hip_cfm = Some(HipCfm {
+                                replay,
+                                _schedule: schedule,
+                                key,
+                            })
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "HIP CFM capture failed, keeping eager output");
+                            graph = false;
+                        }
+                    }
+                    return Ok(result);
                 }
                 self.acoustic
                     .sample(&mu, &prefix, &initial, o.steps, o.cfg, cancel)
@@ -592,6 +662,16 @@ impl Model {
                     return graph.decode(
                         &mut self.codec,
                         &patch.to_dtype(self.codec_dtype)?,
+                        cancel,
+                    );
+                }
+                #[cfg(feature = "rocm")]
+                if replay_decoder {
+                    return Decoder::decode(
+                        &mut self.hip_decoder,
+                        &mut self.codec,
+                        &patch.to_dtype(self.codec_dtype)?,
+                        i == 0,
                         cancel,
                     );
                 }
@@ -617,6 +697,10 @@ impl Model {
                 return Ok(Outcome::Eos);
             }
             let (current, elapsed) = measure(o.measure_modules, &self.device, || {
+                #[cfg(feature = "rocm")]
+                if let Some(current) = encoded {
+                    return Ok(current);
+                }
                 self.acoustic.encode(&patch.transpose(1, 2)?, cancel)
             })?;
             self.timings.local_encoder += elapsed;

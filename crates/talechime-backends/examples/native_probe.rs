@@ -294,6 +294,7 @@ async fn run() -> anyhow::Result<()> {
             );
             anyhow::ensure!(end.free_failures == 0, "HIP buffer release failed");
             Some(serde_json::json!({
+                "graph_launch":end.graph_launch-rocm_start.graph_launch,
                 "hip_dispatch":end.hip_dispatch-rocm_start.hip_dispatch,
                 "rocblas":end.rocblas-rocm_start.rocblas,
                 "explicit_sync":end.sync-rocm_start.sync,

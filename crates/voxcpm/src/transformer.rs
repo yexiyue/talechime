@@ -25,7 +25,7 @@ impl FeedForward {
     fn forward(&self, x: &Tensor) -> Result<Tensor> {
         match self {
             Self::Packed(proj) => proj.forward(x),
-            Self::Separate(g, u) => g.forward(x)?.silu()? * u.forward(x)?,
+            Self::Separate(g, u) => candle_nn::ops::silu_mul(&g.forward(x)?, &u.forward(x)?),
         }
     }
 }

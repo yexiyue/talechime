@@ -1,6 +1,6 @@
 # Windows Radeon 独显的 ROCm 实验构建
 
-2027-01-02 更新。适用于两个仓库的 `feat/gpu-inference` 分支。2027-01-02 同卡对照的旧版基线为 TaleChime `fc84f0e5` 和 Candle `1043dff9`。TaleChime 根补丁和锁文件统一使用 [Candle 66a38f2d](https://github.com/yexiyue/candle/blob/66a38f2dcc3561f1133691a1918b1364ea468476/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
+2027-01-02 更新。适用于两个仓库的 `feat/gpu-inference` 分支。2027-01-02 同卡对照的旧版基线为 TaleChime `fc84f0e5` 和 Candle `1043dff9`。TaleChime 根补丁和锁文件统一使用 [Candle 040a989d](https://github.com/yexiyue/candle/blob/040a989ddf569d65757e6bf844d0b03ba6b502ba/rocm/README.md)。外部宿主需要在自己的工作区同步根补丁。
 
 ## 构建与排错
 
@@ -73,3 +73,13 @@ python scripts/perf/radeon_pair.py --vulkan $vkProbe $vkData --rocm $hipProbe $h
 Windows 上复用只适用于同一设备的有序流和精确尺寸。每块至多 4 MiB，总计至多 32 MiB、256 块。关闭试验时在初始化前设置 `CANDLE_ROCM_REUSE=0`，单独重启探针进程。显式设备同步清空缓存，有缓存时发生显存不足会先清理并重试一次。设备缓冲高水位、整卡驻留和 HIP 默认池保留量分别核对。释放失败计数非零的样本不进入对照。
 
 用相同二进制的开关隔离单项收益，再用独立进程同卡配对判断最终表现。三模型固定参考和逐轮 WAV 复核见[三平台实测](../../records/tts-core/radeon-gfx1200-abba-2027-01-02.md)。Windows 异步复制和清零的增益不稳定。长序列融合注意力上限实验中，Vulkan 和 ROCm 的速度变化方向相反，且都改变了输出。保留各后端已有资格判断，不能仅以分派数下降推导性能或正确性。
+
+## HIP Graph 回放与诊断
+
+2027-01-02 在 Windows RX 9060 XT 上验证。Qwen 的每请求声学图一次输出码本 ID 和语义残差。VoxCPM2 的固定形状 CFM 与局部编码器共用一张图，AudioVAE 单独回放。步数、引导系数位模式和类型决定声学图是否可复用。模型持有录图用的时间表，解码图持有感受野历史和重叠尾部。每个请求首帧重置解码状态，逐模块同步计时不录图。采样、噪声、停止和取消留在图外，取消不会中断已提交的图。
+
+在新进程设置 `TALECHIME_HIP_GRAPH=0` 可关闭两模型的 HIP Graph，`TALECHIME_HIP_DECODER=0` 只关闭 Vox 解码图，`CANDLE_ROCM_Q8_WAVE=0` 关闭小批量 Q8_0 新路径。看 `native_probe` 的 `rocm.graph_launch` 判断是否实际回放。首次录制失败保留预热结果，回放提交失败终止请求，不能对可能已经更新的历史再执行一遍。
+
+一次失败实验在九次短句中出现五次尾部变长。抓取第一个差异时，前两帧完全一致，第三帧起发生偏离。录制解码器时会把新生成的临时张量写入模型的历史槽位。若等录图结束才恢复槽位，临时存储会进入普通复用池，但图中仍保存着这些地址。必须在捕获闭包返回前恢复外部引用，连同错误路径一起处理，让图接管这些缓冲。只测第二次请求会漏掉此问题。修复后按冷启动、预热、每轮热样分别校验 WAV，不能仅检查中位耗时。
+
+同日还验证了 KV 布局的取舍。单 token 解码可按原步长读预分配前缀，减少缓存拼接和物化。多查询共同遍历序列优先的 K/V 时，反复跨步读取可能比一次性连续化更慢。应同时对照实际音频、整段耗时和提交量，不能只按启动数选择布局。详见[本轮设备记录](../../records/tts-core/radeon-hip-graph-2027-01-02.md)。
